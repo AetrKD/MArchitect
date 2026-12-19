@@ -10,11 +10,11 @@ import re
 import selectors
 import shutil
 import subprocess
-import struct
 import time
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+from modules import server_listing
 from modules.worlds import world_root, backup_sources, stage_upload
 from typing import Literal
 from uuid import uuid4
@@ -48,7 +48,6 @@ from modules.auth import require_admin, require_authenticated, session_role
 router = APIRouter(prefix="/instances", tags=["instances"])
 MAX_JAR_SIZE_BYTES = 200 * 1024 * 1024
 MAX_TEXT_VIEW_BYTES = 2 * 1024 * 1024
-MAX_SERVER_ICON_BYTES = 2 * 1024 * 1024
 TEXT_FILE_SUFFIXES = {".txt", ".log", ".json", ".properties", ".yml", ".yaml", ".toml", ".cfg", ".conf", ".ini", ".sh", ".bat", ".md", ".csv", ".xml", ".html", ".js", ".py"}
 
 
@@ -416,33 +415,29 @@ async def get_instance(instance_id: str):
 async def get_server_icon(instance_id: str):
     """인스턴스의 선택 사항인 64x64 PNG 아이콘을 반환합니다."""
     icon_path = get_instance_path(instance_id) / "server-icon.png"
-    if not icon_path.is_file():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="서버 아이콘을 찾을 수 없습니다.")
+    if icon_path.is_symlink() or not icon_path.is_file():
+        raise HTTPException(404, "서버 아이콘을 찾을 수 없습니다.")
     return FileResponse(icon_path, media_type="image/png")
 
 
 @router.post("/{instance_id}/server-icon", dependencies=[Depends(require_admin)])
-async def upload_server_icon(instance_id: str, icon_file: UploadFile = File(...)):
-    """64x64 PNG server-icon.png 파일인지 검증한 뒤 저장합니다."""
-    if Path(icon_file.filename or "").suffix.lower() != ".png":
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="PNG 파일만 서버 아이콘으로 업로드할 수 있습니다.")
-    try:
-        content = await icon_file.read(MAX_SERVER_ICON_BYTES + 1)
-    finally:
-        await icon_file.close()
-    if len(content) > MAX_SERVER_ICON_BYTES:
-        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="서버 아이콘은 2MB 이하여야 합니다.")
-    if len(content) < 24 or content[:8] != b"\x89PNG\r\n\x1a\n":
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="올바른 PNG 파일이 아닙니다.")
-    width, height = struct.unpack(">II", content[16:24])
-    if (width, height) != (64, 64):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="서버 아이콘은 정확히 64 × 64 픽셀이어야 합니다.")
-    instance_path = get_instance_path(instance_id)
-    (instance_path / "server-icon.png").write_bytes(content)
-    instance = read_instance(instance_path)
-    instance["server_icon_updated_at"] = datetime.now(timezone.utc).isoformat()
-    write_instance(instance_path, instance)
-    return instance
+def upload_server_icon(instance_id: str, icon_file: UploadFile = File(...)):
+    content = icon_file.file.read(server_listing.ICON_LIMIT + 1)
+    return server_listing.save_listing(get_instance_path(instance_id), icon=content)
+
+
+@router.get("/{instance_id}/listing", dependencies=[Depends(require_admin)])
+def get_listing(instance_id: str):
+    return server_listing.listing(get_instance_path(instance_id))
+
+
+@router.put("/{instance_id}/listing", dependencies=[Depends(require_admin)])
+def update_listing(instance_id: str, motd: str | None = Form(None),
+                   icon_file: UploadFile | None = File(None), remove_icon: bool = Form(False)):
+    path = get_instance_path(instance_id)
+    icon = icon_file.file.read(server_listing.ICON_LIMIT + 1) if icon_file else None
+    server_listing.save_listing(path, motd, icon, remove_icon)
+    return server_listing.listing(path)
 
 
 @router.delete("/{instance_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_admin)])
