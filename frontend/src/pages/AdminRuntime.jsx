@@ -91,7 +91,7 @@ function AdminRuntime({ language, onLogout, onNotify, onConfirm }) {
 
   return <main className="dashboard">
     <RuntimeTopBar onLogout={onLogout} />
-    <section className="detail-card"><p className="eyebrow">ADMIN</p><h1>{runtimeText.title}</h1><p>{runtimeText.description}</p></section>
+    <header className="section-intro"><h1>{runtimeText.title}</h1><p>{runtimeText.description}</p></header>
     <InstalledRuntimes runtimes={installed} isBusy={isBusy} activeTask={activeTask} onDelete={deleteRuntime} />
     <section className="management-section"><h2>Java 설치 (Temurin · Linux x64)</h2><div className="runtime-buttons"><select aria-label="설치할 Java 버전" value={selectedVersion} onChange={(event) => setSelectedVersion(event.target.value)} disabled={isBusy || available.length === 0}>{available.map((version) => <option key={version} value={version}>Java {version}{installedVersions.has(String(version)) ? " (설치됨)" : ""}</option>)}</select><button className="create-button" type="button" disabled={!selectedVersion || isBusy || isInstalled} onClick={installRuntime}>{isInstalled ? "이미 설치됨" : isBusy ? "설치 중..." : "설치"}</button></div></section>
   </main>;

@@ -21,11 +21,11 @@ function Login({ language, theme, onLanguageChange, onThemeToggle, onLogin }) {
   return <main className="login-page">
     <section className="login-card">
       <div className="login-preferences">
+        <img src="/favicon.svg" width="36" alt=""/>
         <label htmlFor="login-language">{sidebar.language}</label>
         <select id="login-language" value={language} onChange={(event) => onLanguageChange(event.target.value)}><option value="ko">한국어</option><option value="en">English</option></select>
         <button type="button" onClick={onThemeToggle}>{theme === "dark" ? `☀ ${sidebar.lightMode}` : `◐ ${sidebar.darkMode}`}</button>
       </div>
-      <img src="/favicon.svg" width="42" alt=""/>
       <h1>{isEnglish ? "Sign in to MArchitect" : "MArchitect 로그인"}</h1>
       <p className="login-description">{isEnglish ? "Enter your access code to sign in." : "접근 코드를 입력해 로그인하세요."}</p>
       <form onSubmit={handleSubmit}>

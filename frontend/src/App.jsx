@@ -149,6 +149,7 @@ function App() {
   function navigate(nextPath) {
     // 별도 라우터 없이 주소와 화면 상태를 함께 이동합니다.
     window.history.pushState({}, "", nextPath);
+    window.scrollTo(0, 0);
     setPath(nextPath);
   }
 
@@ -232,7 +233,7 @@ function App() {
   if (path === "/admin" && role === "admin") return withAppChrome(<AdminRuntime language={language} onLogout={logout} onNotify={notify} onConfirm={requestConfirmation} />);
   if (path === "/server-settings" && role === "admin") return withAppChrome(<ServerSettings language={language} onLogout={logout} onNotify={notify} />);
   if (path === "/users" && role === "admin") return withAppChrome(<UserManagement onLogout={logout} onNotify={notify} onConfirm={requestConfirmation} />);
-  if (selectedInstance) return withAppChrome(<InstanceDetail instance={selectedInstance} isAdmin={role === "admin"} language={language} onBack={() => navigate("/instances")} onToggleServer={toggleServer} onDelete={deleteInstance} onNotify={notify} onLogout={logout} onConfirm={requestConfirmation} />);
+  if (selectedInstance) return withAppChrome(<InstanceDetail instance={selectedInstance} isAdmin={role === "admin"} language={language} onBack={() => navigate("/instances")} onToggleServer={toggleServer} onDelete={deleteInstance} onNotify={notify} onConfirm={requestConfirmation} />);
   return withAppChrome(<InstanceList instances={instances} isAdmin={role === "admin"} language={language} onCreate={() => navigate("/instances/new")} loadState={loadState} key={path} onSelect={(id) => navigate(`/instances/${id}`)} onToggleServer={toggleServer} onLogout={logout} tasks={tasks.filter((task) => !dismissedTaskIds.has(task.id))} onDismissTask={dismissTask} onDismissAllTasks={dismissAllTasks} showDashboard={path === "/dashboard"} />);
 }
 
