@@ -350,3 +350,9 @@ input:not([type=range],[type=file]),select,.create-button,.cancel-button,.start-
   .access-form label:has(input[type=number]) {display:flex;align-items:center;justify-content:space-between;gap:8px}
   .access-form input[type=number] {flex:none;width:88px;margin:0}
 }
+.discord-setup {grid-column:1/-1}
+.discord-setup a {color:var(--accent)}
+.preferences-page .discord-setup {grid-template-rows:auto;margin-top:0}
+.discord-setup .command-preview {user-select:all}
+.management-section [role=alert] {color:#ff9da9}
+:root[data-theme=light] .management-section [role=alert] {color:var(--danger)}

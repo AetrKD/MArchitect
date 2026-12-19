@@ -1,7 +1,7 @@
 """FastAPI application entry point and router registration."""
 import asyncio
 import os
-from modules import server_process
+from modules import server_process, discord_auth
 from contextlib import suppress
 from fastapi import FastAPI, Request
 from modules.instance_rules import router as rules_router
@@ -34,7 +34,7 @@ app.add_middleware(
 @app.middleware("http")
 async def require_api_session(request: Request, call_next):
     """Require a valid session for every API route except login and health checks."""
-    if request.method == "OPTIONS" or request.url.path in {"/", "/auth/login", "/docs", "/openapi.json"}:
+    if request.method == "OPTIONS" or request.url.path in {"/", "/auth/login", "/auth/mode", "/auth/discord/start", "/auth/discord/finish", "/docs", "/openapi.json"}:
         return await call_next(request)
     # 이미지와 파일 다운로드는 브라우저가 사용자 정의 헤더를 붙일 수 없으므로,
     # 읽기 전용 GET 요청에 한해 URL 토큰도 허용합니다.
@@ -56,6 +56,7 @@ app.include_router(server_catalog_router)
 app.include_router(tasks_router)
 app.include_router(system_metrics_router)
 app.include_router(auth_router)
+app.include_router(discord_auth.router)
 app.include_router(domain_settings_router)
 
 

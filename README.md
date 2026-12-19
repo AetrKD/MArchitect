@@ -48,7 +48,14 @@ Docker와 Docker Compose가 설치되어 있어야 합니다. Windows에서는 D
 
 **Java 관리**에서 게임 버전에 맞는 Java를 설치하고 **게임 서버 목록 → 게임 서버 만들기**에서 서버를 추가하세요. 서버의 실행 설정에서 사용할 Java와 메모리를 확인한 뒤 시작하세요. 실행에 실패하면 서버 콘솔에서 오류를 확인할 수 있습니다.
 
-**서버 설정**에서는 관리자 접근 코드와 접속 주소를 관리합니다. **사용자 관리**에서는 다른 사람에게 전달할 접근 코드를 발급하거나 삭제할 수 있습니다. 사용자 코드 전체는 발급 직후에만 표시되므로 안전한 곳에 보관하세요. 사용자는 게임 서버 상태를 확인하고 시작·종료할 수 있으며, 관리 기능은 관리자에게만 표시됩니다.
+### Discord 로그인으로 전환
+
+1. 다른 사용자도 접속할 수 있는 고정 HTTPS 주소에서 기존 관리자로 로그인하고 **서버 설정 → Discord 로그인 연결**을 엽니다. 로컬 테스트만 localhost 또는 127.0.0.1을 사용할 수 있습니다. 등록한 주소에서만 로그인할 수 있으므로 운영 서버에는 localhost를 사용하지 마세요.
+2. [Discord 개발자 포털](https://discord.com/developers/applications)에서 앱을 만들고 **OAuth2 → Redirects**에 화면에 표시된 주소 전체(예: `https://panel.example.org/discord/callback`)를 등록하고 저장합니다. 앱의 Application ID와 관리자 본인의 Discord 사용자 ID를 구분해서 입력하세요. Client Secret, 봇 토큰, 이메일 권한은 필요하지 않습니다.
+3. **본인 인증 후 Discord로 전환**을 누르고 5분 안에 같은 탭에서 Discord 인증을 완료합니다. ID가 일치해야 전환됩니다. 취소하거나 실패하면 기존 코드로 다시 로그인할 수 있습니다.
+4. 성공하면 기존 관리자와 사용자 코드가 모두 폐기되며 기존 세션도 종료됩니다. **사용자 관리**에 로그인할 사람의 Discord 사용자 ID를 추가하세요. 목록에서 해제하면 해당 사용자의 세션도 종료됩니다. Discord 서버 가입 여부와 무관합니다.
+
+연결 정보와 허용 목록은 SQLite에 저장됩니다. 전환 후에는 초기 코드 환경변수로 코드를 다시 발급하지 않습니다. 이전 버전으로 되돌리거나 전환 전 데이터베이스를 복원하면 코드 로그인이 다시 활성화될 수 있습니다. 운영 주소와 Discord 앱 및 관리자 계정을 유지하세요.
 
 ### 월드 백업과 복구
 
@@ -164,7 +171,9 @@ Install Docker and Docker Compose first. On Windows, keep Docker Desktop running
 
 Install a compatible Java version in **Java management**, then select **Game servers → Create game server**. Check the server's Java and memory settings before starting it. If it fails to start, check its console for errors.
 
-Use **Server settings** to manage your administrator code and connection addresses. Use **User management** to issue or delete access codes for other people. The full user code is shown only when it is issued; keep it somewhere safe. Users can view game server status and start or stop servers. Management tools are available only to administrators.
+Before switching to Discord, use **Server settings** to manage your administrator code and connection addresses. Use **User management** to issue or delete access codes for other people. The full user code is shown only when it is issued; keep it somewhere safe. Users can view game server status and start or stop servers. Management tools are available only to administrators.
+
+To switch to Discord, open **Server settings → Connect Discord** on the permanent HTTPS origin. Register the exact callback URL shown there in the Discord Developer Portal under OAuth2 → Redirects. Enter the application ID and your personal Discord user ID and sign in within five minutes. Verification permanently retires the old codes and sessions. Add approved user IDs under **User management**. Removing an ID ends its sessions. Keep the registered origin, administrator account and application available.
 
 ### Installation settings
 
