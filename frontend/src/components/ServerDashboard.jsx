@@ -1,75 +1,63 @@
-import { pollVisible } from "../lib/live.js";
 import { useEffect, useState } from "react";
+import { HardDrive, ArrowDown, ArrowUp, Activity, Server } from "lucide-react";
+import { pollVisible } from "../lib/live.js";
 import api from "../lib/api.js";
 import { getMessages } from "../i18n/translations.js";
 
-/** Format byte values for dashboard labels. */
-function formatBytes(value) {
-  if (value < 1024) return `${value} B`;
-  if (value < 1024 ** 2) return `${(value / 1024).toFixed(1)} KB`;
-  if (value < 1024 ** 3) return `${(value / 1024 ** 2).toFixed(1)} MB`;
-  return `${(value / 1024 ** 3).toFixed(1)} GB`;
+import { formatBytes } from "../lib/formatBytes.js";
+
+function Traffic({ samples }) {
+  const max = Math.max(1, ...samples.flat());
+  return <svg className="traffic" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true">
+    <path stroke="var(--border)" strokeDasharray="3 4" d="M0 10H300M0 32H300M0 54H300"/>
+    {[0, 1].map(i => {
+      const points = samples.map((s, n) => [samples.length === 1 ? 298 : 2 + n * 296 / (samples.length - 1), 56 - s[i] / max * 50]);
+      const end = points.at(-1);
+      return end && <g key={i} color={i ? "var(--mint)" : "var(--accent)"}>
+        <polyline points={points.join(" ")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/>
+        <circle cx={end[0]} cy={end[1]} r="2" fill="currentColor"/>
+      </g>;
+    })}
+  </svg>;
 }
 
-/** Render a small SVG graph without a chart dependency. */
-function MetricChart({ title, value, subtitle, values, secondaryValues = [], maxValue, color = "blue" }) {
-  const ceiling = Math.max(maxValue ?? 0, ...values, ...secondaryValues, 1);
-  const pointList = (items) => items.map((item, index) => `${index * (320 / Math.max(items.length - 1, 1))},${108 - (item / ceiling) * 92}`).join(" ");
-  return <article className={`metric-card ${color}`}>
-    <div className="metric-card-heading"><span>{title}</span><strong>{value}</strong></div>
-    <small>{subtitle}</small>
-    <svg viewBox="0 0 320 120" role="img" aria-label={`${title} 최근 사용량 그래프`}>
-      <path className="metric-grid" d="M0 16H320M0 62H320M0 108H320" />
-      <polyline points={pointList(values)} />
-      {secondaryValues.length > 0 && <polyline className="secondary" points={pointList(secondaryValues)} />}
-    </svg>
-  </article>;
-}
-
-/** Poll system metrics and display the latest ten samples. */
-function ServerDashboard({ instances, language }) {
+export default function ServerDashboard({ instances, language }) {
   const [metrics, setMetrics] = useState(null);
-  const [history, setHistory] = useState({ disk: [], download: [], upload: [] });
-  const { dashboard: text, status } = getMessages(language);
-
-  useEffect(() => {
-    async function loadMetrics(signal) {
-      try {
-        const response = await api.get("/system/metrics", { signal });
-        if (signal.aborted) return;
-        const sample = response.data;
-        setMetrics(sample);
-        setHistory((current) => ({
-          disk: [...current.disk, sample.disk_used].slice(-10),
-          download: [...current.download, sample.network_download_bps].slice(-10),
-          upload: [...current.upload, sample.network_upload_bps].slice(-10),
-        }));
-      } catch {
-        // Keep the last successful graph when a sample fails temporarily.
-      }
+  const [samples, setSamples] = useState([]);
+  const [failed, setFailed] = useState(false);
+  const { dashboard: text } = getMessages(language);
+  const en = language === "en";
+  useEffect(() => pollVisible(async signal => {
+    try {
+      const { data } = await api.get("/system/metrics", { signal });
+      if (signal.aborted) return;
+      setFailed(false);
+      setMetrics(data);
+      setSamples(list => [...list, [data.network_download_bps, data.network_upload_bps]].slice(-30));
+    } catch {
+      if (!signal.aborted) setFailed(true);
     }
-    return pollVisible(loadMetrics);
-  }, []);
-
-  if (!metrics) return <section className="dashboard-metrics"><h2>{text.dashboard}</h2><p className="empty-message">{text.loading}</p></section>;
-  const diskPercent = metrics.disk_total ? (metrics.disk_used / metrics.disk_total) * 100 : 0;
-  return <section className="dashboard-metrics">
-    <div className="section-title"><div><h2>{text.dashboard}</h2><span>{text.interval}</span></div></div>
-    <div className="metric-grid-layout">
-      <MetricChart title={text.disk} value={`${formatBytes(metrics.disk_used)} / ${formatBytes(metrics.disk_total)}`} subtitle={`${text.storage} · ${diskPercent.toFixed(1)}%`} values={history.disk} maxValue={metrics.disk_total} color="orange" />
-      <MetricChart title={text.traffic} value={`↓ ${formatBytes(metrics.network_download_bps)}/s · ↑ ${formatBytes(metrics.network_upload_bps)}/s`} subtitle={text.trafficHelp} values={history.download} secondaryValues={history.upload} color="green" />
-    </div>
-    <section className="instance-resource-section">
-      <h2>{text.resources}</h2>
-      <div className="instance-resource-list">{instances.map((instance) => {
-        const resource = instance.resource_metrics;
-        return <article className="instance-resource-card" key={instance.id}>
-          <strong>{instance.name}</strong>
-          {resource ? <div className="instance-resource-values"><span>CPU <b>{resource.cpu_percent}%</b></span><span>{text.memory}<b>{formatBytes(resource.memory_used)}</b></span></div> : <span className="status stopped">{status.stopped}</span>}
-        </article>;
-      })}</div>
+  }), []);
+  const percent = metrics?.disk_total ? Math.round(metrics.disk_used / metrics.disk_total * 100) : 0;
+  return <>
+    <section className="overview" aria-label={text.dashboard}>
+      <article className="scenery">
+        <h2><Server/>{en ? "Running servers" : "실행 중인 서버"}</h2>
+        <strong>{instances.filter(s => s.status === "running").length} <small>/ {instances.length}</small></strong>
+      </article>
+      <article className="storage">
+        <h2><HardDrive/>{text.disk}</h2>
+        <div><strong>{formatBytes(metrics?.disk_used)}</strong> <small>/ {formatBytes(metrics?.disk_total)}</small></div>
+        <div className="meter"><i style={{width: percent + "%"}}/></div>
+        <small>{metrics ? percent + "% " + (en ? "used" : "사용 중") : "—"}</small>
+      </article>
+      <article className="network">
+        <h2><Activity/>{text.traffic}</h2>
+        <div><ArrowDown aria-label={en ? "Download" : "다운로드"}/>{formatBytes(metrics?.network_download_bps)}/s
+          <ArrowUp aria-label={en ? "Upload" : "업로드"}/>{formatBytes(metrics?.network_upload_bps)}/s</div>
+        <Traffic samples={samples}/>
+      </article>
     </section>
-  </section>;
+    {failed && <p role="status" className="form-error">{en ? "Metrics may be out of date. Retrying…" : "사용량 갱신에 실패했습니다. 다시 연결하는 중입니다."}</p>}
+  </>;
 }
-
-export default ServerDashboard;

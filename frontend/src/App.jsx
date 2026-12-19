@@ -14,9 +14,11 @@ import ToastNotifications from "./components/ToastNotifications.jsx";
 import ConfirmDialog from "./components/ConfirmDialog.jsx";
 import { translate, translateTaskTitle } from "./i18n/translations.js";
 import "./App.css";
+import "./console.css";
 
 function App() {
   // 로그인 역할, 화면 경로, 인스턴스·작업 데이터와 전역 알림을 관리합니다.
+  const [loadState, setLoadState] = useState("loading");
   const [instances, setInstances] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [dismissedTaskIds, setDismissedTaskIds] = useState(() => new Set());
@@ -95,6 +97,7 @@ function App() {
   useEffect(() => {
     // 로그인 중에만 인스턴스 상태와 리소스 정보를 2초마다 갱신합니다.
     if (!role) {
+      setLoadState("loading");
       setInstances([]);
       return undefined;
     }
@@ -103,9 +106,11 @@ function App() {
       try {
         const response = await api.get("/instances", { signal });
         if (signal.aborted) return;
+        setLoadState("ready");
         setInstances(response.data);
       } catch (error) {
         if (signal.aborted) return;
+        setLoadState("failed");
         console.error("게임 서버 목록을 불러오지 못했습니다.", error);
       }
     }
@@ -228,7 +233,7 @@ function App() {
   if (path === "/server-settings" && role === "admin") return withAppChrome(<ServerSettings language={language} onLogout={logout} onNotify={notify} />);
   if (path === "/users" && role === "admin") return withAppChrome(<UserManagement onLogout={logout} onNotify={notify} onConfirm={requestConfirmation} />);
   if (selectedInstance) return withAppChrome(<InstanceDetail instance={selectedInstance} isAdmin={role === "admin"} language={language} onBack={() => navigate("/instances")} onToggleServer={toggleServer} onDelete={deleteInstance} onNotify={notify} onLogout={logout} onConfirm={requestConfirmation} />);
-  return withAppChrome(<InstanceList instances={instances} isAdmin={role === "admin"} language={language} onCreate={() => navigate("/instances/new")} onOpenAdmin={() => navigate("/admin")} onSelect={(id) => navigate(`/instances/${id}`)} onToggleServer={toggleServer} onLogout={logout} tasks={tasks.filter((task) => !dismissedTaskIds.has(task.id))} onDismissTask={dismissTask} onDismissAllTasks={dismissAllTasks} showDashboard={path === "/dashboard"} />);
+  return withAppChrome(<InstanceList instances={instances} isAdmin={role === "admin"} language={language} onCreate={() => navigate("/instances/new")} loadState={loadState} key={path} onSelect={(id) => navigate(`/instances/${id}`)} onToggleServer={toggleServer} onLogout={logout} tasks={tasks.filter((task) => !dismissedTaskIds.has(task.id))} onDismissTask={dismissTask} onDismissAllTasks={dismissAllTasks} showDashboard={path === "/dashboard"} />);
 }
 
 export default App;

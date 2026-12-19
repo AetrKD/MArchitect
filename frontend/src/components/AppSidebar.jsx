@@ -1,20 +1,44 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { LayoutDashboard, Server, Settings, Users, Coffee, Menu, X, Sun, Moon, LogOut, Languages } from "lucide-react";
 import { getMessages } from "../i18n/translations.js";
 
-/** Render navigation and shared preferences for the signed-in user. */
-function AppSidebar({ path, role, language, theme, onLanguageChange, onThemeToggle, onNavigate, onLogout }) {
-  const [isOpen, setIsOpen] = useState(false);
+export default function AppSidebar({ path, role, language, theme, onLanguageChange, onThemeToggle, onNavigate, onLogout }) {
+  const [open, setOpen] = useState(false);
   const { sidebar, common } = getMessages(language);
-  const navigation = [["/dashboard", sidebar.home, "⌂"], ["/instances", sidebar.instances, "▣"], ...(role === "admin" ? [["/server-settings", sidebar.serverSettings, "⚙"], ["/users", sidebar.users, "♙"], ["/admin", sidebar.java, "☕"]] : [])];
-  const subtitle = language === "en" ? (role === "admin" ? "Administrator console" : "User console") : (role === "admin" ? "관리자 콘솔" : "사용자 콘솔");
-  function navigateAndClose(target) { onNavigate(target); setIsOpen(false); }
-  function logoutAndClose() { onLogout(); setIsOpen(false); }
-  return <aside className={`admin-sidebar ${isOpen ? "is-open" : ""}`}>
-    <button className="sidebar-mobile-toggle" type="button" aria-label={sidebar.menuToggle} aria-expanded={isOpen} onClick={() => setIsOpen((current) => !current)}>{isOpen ? "›" : "☰"}</button>
-    <div className="sidebar-brand"><strong>MARCHITECT</strong><span>{subtitle}</span></div>
-    <nav aria-label={language === "en" ? "Main navigation" : "주 메뉴"}>{navigation.map(([target, label, icon]) => <button className={path === target ? "active" : ""} type="button" key={target} onClick={() => navigateAndClose(target)}><span aria-hidden="true">{icon}</span>{label}</button>)}</nav>
-    <div className="sidebar-preferences"><label htmlFor="language-select">{sidebar.language}</label><select id="language-select" value={language} onChange={(event) => onLanguageChange(event.target.value)}><option value="ko">한국어</option><option value="en">English</option></select><button type="button" onClick={onThemeToggle}>{theme === "dark" ? `☀ ${sidebar.lightMode}` : `◐ ${sidebar.darkMode}`}</button><button className="logout-button sidebar-logout" type="button" onClick={logoutAndClose}>{common.logOut}</button></div>
-  </aside>;
+  const en = language === "en";
+  const links = [
+    ["/dashboard", en ? "Dashboard" : "대시보드", LayoutDashboard],
+    ["/instances", sidebar.instances, Server],
+    ...(role === "admin" ? [["/server-settings", sidebar.serverSettings, Settings], ["/users", sidebar.users, Users], ["/admin", sidebar.java, Coffee]] : [])
+  ];
+  useEffect(() => {
+    const close = event => { if (event.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, []);
+  return <>
+    <div className="mobile-brand"><img src="/favicon.svg" alt="" />MArchitect</div>
+    {open && <button className="nav-shade" aria-label={sidebar.menuToggle} onClick={() => setOpen(false)} />}
+    <aside className={open ? "admin-sidebar is-open" : "admin-sidebar"}>
+      <button className="sidebar-mobile-toggle" aria-label={sidebar.menuToggle} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? <X/> : <Menu/>}</button>
+      <div className="nav-body">
+        <div className="sidebar-brand"><img src="/favicon.svg" alt=""/>MArchitect</div>
+        <nav aria-label={en ? "Main navigation" : "주 메뉴"}>
+          {links.map(([target, label, Icon], i) => {
+            const active = path === target || path.startsWith(target + "/");
+            return <div key={target}>
+              {i === 0 && <p>{en ? "Workspace" : "워크스페이스"}</p>}
+              {i === 2 && <p>{en ? "Management" : "관리"}</p>}
+              <button className={active ? "active" : ""} aria-current={active ? "page" : undefined} onClick={() => { onNavigate(target); setOpen(false); }}><Icon size={18}/>{label}</button>
+            </div>;
+          })}
+        </nav>
+        <div className="sidebar-preferences">
+          <label><Languages size={18}/><select aria-label={sidebar.language} value={language} onChange={event => onLanguageChange(event.target.value)}><option value="ko">한국어</option><option value="en">English</option></select></label>
+          <button onClick={onThemeToggle}>{theme === "dark" ? <Sun size={18}/> : <Moon size={18}/>}{theme === "dark" ? sidebar.lightMode : sidebar.darkMode}</button>
+          <button onClick={onLogout}><LogOut size={18}/>{common.logOut}</button>
+        </div>
+      </div>
+    </aside>
+  </>;
 }
-
-export default AppSidebar;

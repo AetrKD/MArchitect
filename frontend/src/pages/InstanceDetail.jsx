@@ -235,10 +235,10 @@ function InstanceDetail({ instance, isAdmin, language, onBack, onToggleServer, o
       </section>
 
 
-      {activeTab === "overview" && <section className="management-section console-section"><h2>서버 콘솔</h2>
-        <span role="status">{connectionLabel}</span>
-        {commandFailed && <p className="form-error" role="alert">{isEnglish ? "Command delivery failed. Check server status." : "명령 전송에 실패했습니다. 서버 상태를 확인하세요."}</p>}
-        <pre ref={consoleOutput} className="server-console">{consoleLines.join("\n") || "서버 로그를 기다리는 중입니다."}</pre>{isAdmin && <form className="console-input" onSubmit={sendConsoleCommand}><input value={consoleInput} onChange={(event) => setConsoleInput(event.target.value)} placeholder="서버 명령어 입력" /><button className="create-button" type="submit" disabled={connection !== "online"}>전송</button></form>}</section>}
+      {activeTab === "overview" && <section className="management-section console-section"><div className="console-title"><h2>서버 콘솔</h2>
+        <span className={"status " + (connection === "online" ? "running" : "stopped")} role="status">{connectionLabel}</span></div>
+        <div className="console-log">{commandFailed && <p className="form-error" role="alert">{isEnglish ? "Command delivery failed. Check server status." : "명령 전송에 실패했습니다. 서버 상태를 확인하세요."}</p>}
+        <pre ref={consoleOutput} className="server-console">{consoleLines.join("\n") || "서버 로그를 기다리는 중입니다."}</pre></div>{isAdmin && <form className="console-input" onSubmit={sendConsoleCommand}><input value={consoleInput} onChange={(event) => setConsoleInput(event.target.value)} placeholder="서버 명령어 입력" /><button className="create-button" type="submit" disabled={connection !== "online"}>전송</button></form>}</section>}
 
       {!isAdmin && instance.start_restricted && <p className="form-error" role="status">{isEnglish ? "Regular users cannot start this server during the restricted hours." : "현재는 이용 제한 시간으로 일반 사용자는 서버를 시작할 수 없습니다."}</p>}
       {activeTab === "rules" && isAdmin && <InstanceRules instanceId={instance.id} language={language} onNotify={onNotify} />}
