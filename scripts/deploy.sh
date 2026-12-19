@@ -61,7 +61,7 @@ if database.is_file():
     try:
         with sqlite3.connect("file:" + quote(str(database)) + "?mode=ro", uri=True) as connection:
             initialized = connection.execute(
-                "SELECT 1 FROM settings WHERE key = ? AND value <> ?", ("admin_code_hash", "")
+                "SELECT 1 FROM settings WHERE key IN (?, ?) AND value <> ?", ("admin_code_hash", "discord_auth", "")
             ).fetchone() is not None
     except sqlite3.Error:
         pass

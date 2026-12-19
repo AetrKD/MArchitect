@@ -101,6 +101,10 @@ async def initialize_auth_database() -> None:
     async with aiosqlite.connect(AUTH_DATABASE) as database:
         await database.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         await database.execute("CREATE TABLE IF NOT EXISTS user_codes (id INTEGER PRIMARY KEY AUTOINCREMENT, code_hash TEXT UNIQUE NOT NULL, hint TEXT NOT NULL, created_at TEXT NOT NULL)")
+        await database.execute("CREATE TABLE IF NOT EXISTS discord_users (id TEXT PRIMARY KEY)")
+        if await fetch_one(database, "SELECT 1 FROM settings WHERE key='discord_auth'"):
+            await database.commit()
+            return
         existing_admin = await fetch_one(database, "SELECT value FROM settings WHERE key = 'admin_code_hash'")
         if not existing_admin:
             await database.execute("INSERT INTO settings (key, value) VALUES ('admin_code_hash', ?)", (secure_hash(INITIAL_ADMIN_CODE),))
@@ -108,6 +112,12 @@ async def initialize_auth_database() -> None:
         if INITIAL_USER_CODE and code_count and code_count[0] == 0:
             await database.execute("INSERT INTO user_codes (code_hash, hint, created_at) VALUES (?, ?, ?)", (secure_hash(INITIAL_USER_CODE), code_hint(INITIAL_USER_CODE), datetime.now(timezone.utc).isoformat()))
         await database.commit()
+
+
+async def require_code_mode():
+    async with aiosqlite.connect(AUTH_DATABASE) as db:
+        if await fetch_one(db, "SELECT 1 FROM settings WHERE key='discord_auth'"):
+            raise HTTPException(410, "접근 코드가 폐기되었습니다. Discord로 로그인하세요.")
 
 
 def session_role(token: str | None) -> str | None:
@@ -149,6 +159,7 @@ async def login(request: LoginRequest, http_request: Request):
         attempts.popleft()
     if len(attempts) >= 10 or sum(map(len, LOGIN_ATTEMPTS.values())) >= 100:
         raise HTTPException(429, "로그인 시도가 너무 많습니다. 5분 후 다시 시도하세요.")
+    await require_code_mode()
     attempts.append(now)
     role = None
     code_id = None
@@ -186,6 +197,7 @@ async def logout(x_marchitect_token: str | None = Header(default=None)):
 @serialized_auth
 async def change_admin_code(request: AdminCodeChange, _: str = Depends(require_admin)):
     """현재 코드를 확인한 뒤 일치하는 새 관리자 코드로 교체합니다."""
+    await require_code_mode()
     if request.new_code != request.confirmation:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="새 관리자 코드와 확인 값이 일치하지 않습니다.")
     async with aiosqlite.connect(AUTH_DATABASE) as database:
@@ -200,7 +212,7 @@ async def change_admin_code(request: AdminCodeChange, _: str = Depends(require_a
 
 @router.get("/user-codes")
 async def list_user_codes(_: str = Depends(require_admin)):
-    """관리자가 발급한 사용자 코드의 식별 정보와 생성 시각을 반환합니다."""
+    await require_code_mode()
     async with aiosqlite.connect(AUTH_DATABASE) as database:
         cursor = await database.execute("SELECT id, hint, created_at FROM user_codes ORDER BY id DESC")
         rows = await cursor.fetchall()
@@ -208,8 +220,10 @@ async def list_user_codes(_: str = Depends(require_admin)):
 
 
 @router.post("/user-codes", status_code=status.HTTP_201_CREATED)
+@serialized_auth
 async def issue_user_code(_: str = Depends(require_admin)):
     """새 사용자 접근 코드를 생성하고 원본은 이번 응답에서만 반환합니다."""
+    await require_code_mode()
     access_code = new_user_code()
     created_at = datetime.now(timezone.utc).isoformat()
     async with aiosqlite.connect(AUTH_DATABASE) as database:
@@ -221,7 +235,7 @@ async def issue_user_code(_: str = Depends(require_admin)):
 @router.delete("/user-codes/{code_id}", status_code=status.HTTP_204_NO_CONTENT)
 @serialized_auth
 async def delete_user_code(code_id: int, _: str = Depends(require_admin)):
-    """선택한 사용자 접근 코드를 삭제해 이후 로그인을 막습니다."""
+    await require_code_mode()
     async with aiosqlite.connect(AUTH_DATABASE) as database:
         cursor = await database.execute("DELETE FROM user_codes WHERE id = ?", (code_id,))
         await database.commit()

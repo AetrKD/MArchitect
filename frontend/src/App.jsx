@@ -1,3 +1,5 @@
+import { callback } from "./lib/discord.js";
+import DiscordUsers from "./pages/DiscordUsers.jsx";
 import { pollVisible } from "./lib/live.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import api, { setAuthToken } from "./lib/api.js";
@@ -24,6 +26,8 @@ function App() {
   const [dismissedTaskIds, setDismissedTaskIds] = useState(() => new Set());
   const [toasts, setToasts] = useState([]);
   const [confirmation, setConfirmation] = useState(null);
+  const [discord, setDiscord] = useState(null);
+  const [authError, setAuthError] = useState(false);
   const [role, setRole] = useState(null);
   const [path, setPath] = useState(window.location.pathname);
   const [language, setLanguage] = useState(() => window.localStorage.getItem("marchitect-language") || "ko");
@@ -153,6 +157,30 @@ function App() {
     setPath(nextPath);
   }
 
+  useEffect(() => {
+    let active = true;
+    async function initialize() {
+      const session = await callback;
+      if (!active) return;
+      if (session) {
+        setDiscord(true);
+        setAuthToken(session.token);
+        setRole(session.role);
+        navigate("/dashboard");
+        return;
+      }
+      setAuthError(Boolean(callback));
+      try {
+        const { data } = await api.get("/auth/mode");
+        if (active) setDiscord(Boolean(data.discord));
+      } catch {
+        if (active) setAuthError(true);
+      }
+    }
+    initialize();
+    return () => { active = false; };
+  }, []);
+
   async function login(code) {
     // 백엔드에서 접근 코드를 검증하고 세션 토큰과 역할을 적용합니다.
     try {
@@ -161,7 +189,8 @@ function App() {
       setRole(response.data.role);
       navigate("/dashboard");
       return true;
-    } catch {
+    } catch (error) {
+      if (error.response?.status === 410) setDiscord(true);
       return false;
     }
   }
@@ -175,7 +204,7 @@ function App() {
   }
 
   useEffect(() => {
-    const expired = () => { setRole(null); navigate("/"); };
+    const expired = () => { window.location.replace("/"); };
     window.addEventListener("marchitect-session-expired", expired);
     return () => window.removeEventListener("marchitect-session-expired", expired);
   }, []);
@@ -228,11 +257,11 @@ function App() {
     }
   }
 
-  if (!role) return <Login language={language} theme={theme} onLanguageChange={setLanguage} onThemeToggle={() => setTheme((current) => current === "dark" ? "light" : "dark")} onLogin={login} />;
+  if (!role) return <Login discord={discord} authError={authError} language={language} theme={theme} onLanguageChange={setLanguage} onThemeToggle={() => setTheme((current) => current === "dark" ? "light" : "dark")} onLogin={login} />;
   if (path === "/instances/new" && role === "admin") return withAppChrome(<InstanceCreate onCreate={createInstance} onCancel={() => navigate("/instances")} onLogout={logout} />);
   if (path === "/admin" && role === "admin") return withAppChrome(<AdminRuntime language={language} onLogout={logout} onNotify={notify} onConfirm={requestConfirmation} />);
-  if (path === "/server-settings" && role === "admin") return withAppChrome(<ServerSettings language={language} onLogout={logout} onNotify={notify} />);
-  if (path === "/users" && role === "admin") return withAppChrome(<UserManagement onLogout={logout} onNotify={notify} onConfirm={requestConfirmation} />);
+  if (path === "/server-settings" && role === "admin") return withAppChrome(<ServerSettings discord={discord} language={language} onLogout={logout} onNotify={notify} />);
+  if (path === "/users" && role === "admin") return withAppChrome(discord ? <DiscordUsers language={language} onConfirm={requestConfirmation}/> : <UserManagement onLogout={logout} onNotify={notify} onConfirm={requestConfirmation} />);
   if (selectedInstance) return withAppChrome(<InstanceDetail instance={selectedInstance} isAdmin={role === "admin"} language={language} onBack={() => navigate("/instances")} onToggleServer={toggleServer} onDelete={deleteInstance} onNotify={notify} onConfirm={requestConfirmation} />);
   return withAppChrome(<InstanceList instances={instances} isAdmin={role === "admin"} language={language} onCreate={() => navigate("/instances/new")} loadState={loadState} key={path} onSelect={(id) => navigate(`/instances/${id}`)} onToggleServer={toggleServer} onLogout={logout} tasks={tasks.filter((task) => !dismissedTaskIds.has(task.id))} onDismissTask={dismissTask} onDismissAllTasks={dismissAllTasks} showDashboard={path === "/dashboard"} />);
 }
