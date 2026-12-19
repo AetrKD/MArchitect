@@ -24,7 +24,6 @@ cd "$deploy_root"
 exec 9> .deploy.lock
 flock -w 30 9 || fail "Another deployment is running"
 [[ -f .env && ! -L .env ]] || fail "Create a private server .env first"
-# Refuse the example code, without logging the resolved Compose configuration.
 chmod 600 .env
 if [[ -f .failed-release && "$(cat .failed-release)" == "$release" ]]; then
   fail "This release previously failed. Inspect the server and remove .failed-release to retry"
@@ -48,26 +47,22 @@ compose() {
     --env-file "$deploy_root/.env" -f "$release_dir/docker-compose.deploy.yml" "$@"
 }
 compose config --quiet
-# Read only selected settings; never print .env or the rendered configuration.
-compose config --format json | python3 -c '
+# Validate the effective Discord configuration before stopping any service.
+compose config --format json | python3 -B -c '
 import json, os, sqlite3, sys
 from pathlib import Path
 from urllib.parse import quote
-config = json.load(sys.stdin)
-code = config["services"]["backend"]["environment"]["MARCHITECT_INITIAL_ADMIN_CODE"]
-initialized = False
+sys.path.insert(0, sys.argv[1])
+from discord_config import discord_settings
+env = json.load(sys.stdin)["services"]["backend"]["environment"]
 database = Path(os.environ["MARCHITECT_DATA_DIR"]) / "marchitect.sqlite3"
+row = None
 if database.is_file():
-    try:
-        with sqlite3.connect("file:" + quote(str(database)) + "?mode=ro", uri=True) as connection:
-            initialized = connection.execute(
-                "SELECT 1 FROM settings WHERE key IN (?, ?) AND value <> ?", ("admin_code_hash", "discord_auth", "")
-            ).fetchone() is not None
-    except sqlite3.Error:
-        pass
-if not initialized and (len(code.strip()) < 8 or code.strip() in {"ADMIN", "replace-with-a-long-unique-admin-code"}):
-    sys.exit("Set a unique administrator code of at least 8 characters in the server .env for a new installation")
-'
+    with sqlite3.connect("file:" + quote(str(database)) + "?mode=ro", uri=True) as connection:
+        if connection.execute("SELECT 1 FROM sqlite_master WHERE name=?", ("settings",)).fetchone():
+            row = connection.execute("SELECT value FROM settings WHERE key=?", ("discord_auth",)).fetchone()
+discord_settings(row[0] if row else None, env)
+' "$release_dir/backend/modules"
 
 previous=""
 if [[ -f .current-release ]]; then

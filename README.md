@@ -15,7 +15,7 @@ MArchitect는 브라우저에서 마인크래프트 게임 서버를 만들고 �
 - 월드·모드·플러그인·설정 파일 업로드, 다운로드, 삭제
 - 게임 서버에 필요한 Java 설치 및 관리
 - CPU, 메모리, 디스크, 네트워크 사용량 확인
-- 관리자 접근 코드 변경, 사용자 접근 코드 발급·삭제
+- Discord OAuth2 로그인 및 사용자 ID 허용 목록 관리
 
 ### 설치하고 접속하기
 
@@ -35,27 +35,27 @@ Docker와 Docker Compose가 설치되어 있어야 합니다. Windows에서는 D
    Copy-Item .env.example .env
    ```
 
-2. `.env`의 `MARCHITECT_INITIAL_ADMIN_CODE`를 본인만 아는 긴 접근 코드로 바꾸세요. Linux에서는 `id -u`, `id -g`로 확인한 값을 각각 `MARCHITECT_UID`, `MARCHITECT_GID`에 입력하세요.
+2. 아래 Discord 설정을 완료하세요. Linux에서는 `id -u`, `id -g` 결과를 각각 `MARCHITECT_UID`, `MARCHITECT_GID`에 입력하세요.
 3. MArchitect를 실행하세요. 처음에는 필요한 파일을 내려받으므로 시간이 걸릴 수 있습니다.
 
    ```bash
    docker compose -f docker-compose.production.yml up -d --build
    ```
 
-4. 같은 컴퓨터에서는 `http://localhost:5173`, 다른 컴퓨터에서는 `http://서버-IP:5173`에 접속하세요. 웹 포트를 바꿨다면 `5173` 대신 설정한 번호를 사용하세요. `.env`에 입력한 관리자 접근 코드로 로그인하면 됩니다.
+4. 등록한 주소에서 **Discord로 로그인**을 누르고 같은 탭에서 5분 안에 인증하세요.
 
 ### 처음 로그인한 뒤
 
 **Java 관리**에서 게임 버전에 맞는 Java를 설치하고 **게임 서버 목록 → 게임 서버 만들기**에서 서버를 추가하세요. 서버의 실행 설정에서 사용할 Java와 메모리를 확인한 뒤 시작하세요. 실행에 실패하면 서버 콘솔에서 오류를 확인할 수 있습니다.
 
-### Discord 로그인으로 전환
+### Discord 로그인 설정
 
-1. 다른 사용자도 접속할 수 있는 고정 HTTPS 주소에서 기존 관리자로 로그인하고 **서버 설정 → Discord 로그인 연결**을 엽니다. 로컬 테스트만 localhost 또는 127.0.0.1을 사용할 수 있습니다. 등록한 주소에서만 로그인할 수 있으므로 운영 서버에는 localhost를 사용하지 마세요.
-2. [Discord 개발자 포털](https://discord.com/developers/applications)에서 앱을 만들고 **OAuth2 → Redirects**에 화면에 표시된 주소 전체(예: `https://panel.example.org/discord/callback`)를 등록하고 저장합니다. 앱의 Application ID와 관리자 본인의 Discord 사용자 ID를 구분해서 입력하세요. Client Secret, 봇 토큰, 이메일 권한은 필요하지 않습니다.
-3. **본인 인증 후 Discord로 전환**을 누르고 5분 안에 같은 탭에서 Discord 인증을 완료합니다. ID가 일치해야 전환됩니다. 취소하거나 실패하면 기존 코드로 다시 로그인할 수 있습니다.
-4. 성공하면 기존 관리자와 사용자 코드가 모두 폐기되며 기존 세션도 종료됩니다. **사용자 관리**에 로그인할 사람의 Discord 사용자 ID를 추가하세요. 목록에서 해제하면 해당 사용자의 세션도 종료됩니다. Discord 서버 가입 여부와 무관합니다.
+1. 이미 연결한 서버는 SQLite에 저장한 앱, 관리자와 허용 목록을 그대로 사용합니다. 새 설치에서는 `.env`의 `MARCHITECT_PUBLIC_ORIGIN`에 고정 HTTPS 주소를 포트까지 입력하세요. 로컬 개발에서는 `http://localhost:5173`을 사용할 수 있습니다.
+2. [Discord 개발자 포털](https://discord.com/developers/applications)의 **OAuth2 → Redirects**에 해당 주소 뒤에 `/discord/callback`을 붙여 등록합니다. 예를 들어 `https://panel.example.org:8000/discord/callback`입니다.
+3. `.env`에 앱의 Application ID와 관리자 본인의 Discord 사용자 ID를 구분해 입력하세요. Client Secret이나 봇 토큰은 필요하지 않습니다.
+4. **사용자 관리**에 로그인할 사람의 Discord 사용자 ID를 추가하세요. 목록에서 해제하면 해당 사용자의 세션도 종료됩니다.
 
-연결 정보와 허용 목록은 SQLite에 저장됩니다. 전환 후에는 초기 코드 환경변수로 코드를 다시 발급하지 않습니다. 이전 버전으로 되돌리거나 전환 전 데이터베이스를 복원하면 코드 로그인이 다시 활성화될 수 있습니다. 운영 주소와 Discord 앱 및 관리자 계정을 유지하세요.
+최초 실행 시 설정이 SQLite에 저장됩니다. 이후 환경 변수를 변경해도 기존 설정이 우선합니다. 업데이트 전에 데이터베이스를 백업하세요.
 
 ### 월드 백업과 복구
 
@@ -71,13 +71,12 @@ Docker와 Docker Compose가 설치되어 있어야 합니다. Windows에서는 D
 
 | `.env` 항목 | 용도 | 기본값 / 입력 방법 |
 |---|---|---|
-| `MARCHITECT_INITIAL_ADMIN_CODE` | 최초 관리자 접근 코드 | 반드시 직접 입력 |
-| `MARCHITECT_INITIAL_USER_CODE` | 사용자 접근 코드 자동 생성 | 선택 사항. 웹에서 발급하려면 비워 두세요 |
+| `MARCHITECT_DISCORD_CLIENT_ID` | Discord 앱 ID | 최초 설정 필수 |
+| `MARCHITECT_DISCORD_ADMIN_ID` | 관리자 Discord 사용자 ID | 최초 설정 필수 |
+| `MARCHITECT_PUBLIC_ORIGIN` | 웹 콘솔 주소 | 최초 설정 필수 |
 | `MARCHITECT_WEB_PORT` | 웹 콘솔 접속 포트 | `5173` |
 | `MARCHITECT_MINECRAFT_PORT_RANGE` | 게임 접속에 사용할 포트 범위 | `25565-25665` |
 | `MARCHITECT_UID`, `MARCHITECT_GID` | Linux 데이터 폴더를 사용할 사용자·그룹 | 각각 `1000`. `id -u`, `id -g`로 확인 |
-
-관리자 코드는 이후 **서버 설정**에서 바꾸세요. `.env`를 수정해도 저장된 관리자 코드는 바뀌지 않습니다. 다만 실행 설정에서 이 항목을 요구하므로 `.env`에서 삭제하지 마세요. 초기 사용자 코드를 설정하면 사용자 코드가 하나도 없을 때 해당 코드가 생성됩니다.
 
 웹 포트, 게임 포트 범위, UID/GID를 변경한 뒤에는 위 실행 명령을 다시 실행하세요. 게임 서버가 실행 중이라면 먼저 웹 콘솔에서 정상 종료하세요.
 
@@ -112,11 +111,11 @@ git pull
 docker compose -f docker-compose.production.yml up -d --build
 ```
 
-게임 서버·월드·로그·접근 코드·접속 주소는 `data/`에 보관됩니다. 이 폴더와 `.env`를 유지하면 업데이트 후에도 설정과 데이터가 남습니다. `git pull`이 로컬 변경 때문에 중단되면 수정한 파일부터 백업하세요.
+게임 서버·월드·로그·Discord 설정·접속 주소는 `data/`에 보관됩니다. 이 폴더와 `.env`를 유지하면 업데이트 후에도 설정과 데이터가 남습니다. `git pull`이 로컬 변경 때문에 중단되면 수정한 파일부터 백업하세요.
 
 ### 실행이나 접속에 문제가 있다면
 
-다음 명령으로 실행 상태와 최근 오류를 확인하세요. 도움을 요청할 때는 오류 문구를 함께 전달하되 접근 코드와 개인 정보는 공유하지 마세요. 데이터 파일이 만들어지지 않더라도 기존 `data/` 폴더를 삭제하지 말고 로그와 폴더 쓰기 권한을 먼저 확인하세요.
+다음 명령으로 실행 상태와 최근 오류를 확인하세요. 도움을 요청할 때는 오류 문구를 함께 전달하되 세션 토큰과 개인 정보는 공유하지 마세요. 데이터 파일이 만들어지지 않더라도 기존 `data/` 폴더를 삭제하지 말고 로그와 폴더 쓰기 권한을 먼저 확인하세요.
 
 ```bash
 docker compose -f docker-compose.production.yml ps -a
@@ -125,7 +124,7 @@ docker compose -f docker-compose.production.yml logs --tail=100 backend frontend
 
 ### 소스를 직접 수정하는 경우
 
-개발용 구성은 `docker compose up -d --build`로 실행할 수 있습니다. 이 구성에서 도메인이 차단되면 IP 주소로 로그인해 **접속 주소 설정**에 등록하세요. 변경은 몇 초 안에 자동 반영되며 웹 연결이 잠시 끊길 수 있습니다. 도메인 목록을 비워도 IP 주소로는 계속 접속할 수 있습니다. 기존 개발용 설치에 이 기능을 적용할 때도 위 실행 명령을 다시 실행하세요.
+개발용 구성은 `docker compose up -d --build`로 실행하세요. 로그인은 Discord에 등록된 주소에서만 가능합니다.
 
 ## English
 
@@ -138,7 +137,7 @@ MArchitect lets you create and manage Minecraft game servers from your browser. 
 - Upload, download, and delete worlds, mods, plugins, and configuration files
 - Install and manage Java versions for your game servers
 - Monitor CPU, memory, disk, and network usage
-- Change the administrator access code and issue or delete user access codes
+- Discord OAuth2 sign-in and a user ID allowlist
 
 ### Install and sign in
 
@@ -158,34 +157,33 @@ Install Docker and Docker Compose first. On Windows, keep Docker Desktop running
    Copy-Item .env.example .env
    ```
 
-2. Set `MARCHITECT_INITIAL_ADMIN_CODE` in `.env` to a long, private access code. On Linux, set `MARCHITECT_UID` and `MARCHITECT_GID` to the values returned by `id -u` and `id -g`.
+2. Configure Discord as described below. On Linux, set `MARCHITECT_UID` and `MARCHITECT_GID` to the values returned by `id -u` and `id -g`.
 3. Start MArchitect. The first run may take a while to download the required files.
 
    ```bash
    docker compose -f docker-compose.production.yml up -d --build
    ```
 
-4. Open `http://localhost:5173` on the same computer, or `http://SERVER-IP:5173` from another computer. If you changed the web port, replace `5173` with that number. Sign in with the administrator code you entered in `.env`.
+4. Open the registered origin and sign in with Discord in the same tab within five minutes.
 
 ### After signing in
 
 Install a compatible Java version in **Java management**, then select **Game servers → Create game server**. Check the server's Java and memory settings before starting it. If it fails to start, check its console for errors.
 
-Before switching to Discord, use **Server settings** to manage your administrator code and connection addresses. Use **User management** to issue or delete access codes for other people. The full user code is shown only when it is issued; keep it somewhere safe. Users can view game server status and start or stop servers. Management tools are available only to administrators.
+### Discord setup
 
-To switch to Discord, open **Server settings → Connect Discord** on the permanent HTTPS origin. Register the exact callback URL shown there in the Discord Developer Portal under OAuth2 → Redirects. Enter the application ID and your personal Discord user ID and sign in within five minutes. Verification permanently retires the old codes and sessions. Add approved user IDs under **User management**. Removing an ID ends its sessions. Keep the registered origin, administrator account and application available.
+Existing installations retain their Discord settings and allowlist in SQLite. For first setup, enter the application ID, your own Discord user ID and the public HTTPS origin including any port in `.env`. Local development can use `http://localhost:5173`. Register the origin followed by `/discord/callback` in the [Discord Developer Portal](https://discord.com/developers/applications) under **OAuth2 → Redirects**. Stored settings take precedence over environment variables. Add approved IDs in **User management**. Removing an ID ends its sessions.
 
 ### Installation settings
 
 | `.env` setting | Purpose | Default / instructions |
 |---|---|---|
-| `MARCHITECT_INITIAL_ADMIN_CODE` | First administrator code | Required; choose your own |
-| `MARCHITECT_INITIAL_USER_CODE` | Automatically create a user code | Optional; leave empty to issue codes in the web console |
+| `MARCHITECT_DISCORD_CLIENT_ID` | Discord application ID | Required on first setup |
+| `MARCHITECT_DISCORD_ADMIN_ID` | Administrator Discord user ID | Required on first setup |
+| `MARCHITECT_PUBLIC_ORIGIN` | Console origin | Required on first setup |
 | `MARCHITECT_WEB_PORT` | Web console port | `5173` |
 | `MARCHITECT_MINECRAFT_PORT_RANGE` | Available game connection ports | `25565-25665` |
 | `MARCHITECT_UID`, `MARCHITECT_GID` | Linux user and group for data folders | `1000` each; check with `id -u` and `id -g` |
-
-After setup, change your administrator code in **Server settings**. Editing `.env` does not replace the saved code. Keep the initial administrator setting in `.env`, as it is still required to start MArchitect. If an initial user code is set, it is created whenever there are no user codes.
 
 After changing ports or UID/GID, run the start command above again. Stop any running game servers from the web console first.
 
@@ -220,11 +218,11 @@ git pull
 docker compose -f docker-compose.production.yml up -d --build
 ```
 
-Game servers, worlds, logs, access codes, and connection addresses are kept in `data/`. Keep this folder and `.env` to preserve your data and settings through updates. If local changes prevent `git pull`, back up your edited files first.
+Game servers, worlds, logs, Discord settings, and connection addresses are kept in `data/`. Keep this folder and `.env` to preserve your data and settings through updates. If local changes prevent `git pull`, back up your edited files first.
 
 ### Troubleshooting
 
-Check the running services and recent errors with the commands below. Include the error message when asking for help, but do not share access codes or personal information. If data files are missing, check the logs and folder write permissions before making changes. Do not delete existing data to retry.
+Check the running services and recent errors with the commands below. Include the error message when asking for help, but do not share session tokens or personal information. If data files are missing, check the logs and folder write permissions before making changes. Do not delete existing data to retry.
 
 ```bash
 docker compose -f docker-compose.production.yml ps -a
@@ -233,12 +231,11 @@ docker compose -f docker-compose.production.yml logs --tail=100 backend frontend
 
 ### Editing the source
 
-Use `docker compose up -d --build` for the development setup. If a domain is blocked in this setup, sign in using the server IP and register it in **Connection addresses**. Changes apply automatically within a few seconds and may briefly interrupt the web connection. IP access remains available even with an empty list. Run the development start command again to enable this feature on an existing installation.
+Use `docker compose up -d --build` for development. Sign in from the registered origin.
 
 ## License · 라이선스
 
 [MIT License](LICENSE)
-
 
 ## 접속 시 켜기와 접속 시간
 
@@ -254,7 +251,7 @@ Use `docker compose up -d --build` for the development setup. If a domain is blo
 
 월드 ZIP은 디스크의 임시 파일로 만들고 전송 후 정리합니다. 일관된 백업과 파일 교체를 위해 월드 다운로드·파일 업로드·삭제·인스턴스 삭제는 서버가 정지된 상태에서 수행하며, 진행 중에는 서버 시작을 막습니다. 이전 로그는 최근 20회까지 보존합니다.
 
-접근 코드 삭제는 해당 사용자의 기존 세션도 폐기하며, 관리자 코드 변경 시 관리자 세션을 모두 폐기합니다. 세션은 12시간 후 만료되고 로그아웃 시 서버에서도 폐기합니다. 기존 SHA-256 코드는 로그인 성공 시 scrypt로 자동 변환됩니다. 로그인은 5분당 출발지별 10회, 전체 100회로 제한합니다.
+Discord 세션은 12시간 후 만료됩니다. 로그아웃하거나 허용 목록에서 사용자를 삭제하면 해당 세션이 종료됩니다.
 
 다운로드 작업 기록은 data/tasks.json에 보존합니다. 백엔드 재시작으로 중단된 작업은 실패로 표시하고, 앱이 만든 미완료 설치 폴더만 정리합니다. 중단된 작업은 자동 재개하지 않으므로 화면에서 다시 요청하세요.
 

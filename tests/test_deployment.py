@@ -51,7 +51,9 @@ elif args and args[0] == "compose":
     if "config" in args:
         if "--format" in args:
             print(json.dumps({"services": {"backend": {"environment": {
-                "MARCHITECT_INITIAL_ADMIN_CODE": os.environ.get("ADMIN_CODE", "private-test-code")
+                "MARCHITECT_DISCORD_ADMIN_ID": os.environ.get("DISCORD_ADMIN", "100000000000000001"),
+                "MARCHITECT_DISCORD_CLIENT_ID": "100000000000000002",
+                "MARCHITECT_PUBLIC_ORIGIN": "https://panel.example.org"
             }}}}))
     elif "ps" in args:
         print("backend-id\nfrontend-id")
@@ -81,7 +83,7 @@ class DeploymentTests(unittest.TestCase):
         docker = self.bin / "docker"
         docker.write_text(MOCK_DOCKER)
         docker.chmod(0o755)
-        (self.root / ".env").write_text("MARCHITECT_INITIAL_ADMIN_CODE=private-test-code\n")
+        (self.root / ".env").write_text("MARCHITECT_PUBLIC_ORIGIN=https://panel.example.org\n")
         (self.root / "data").mkdir()
         (self.root / "data/world-sentinel").write_text("preserve-world")
         (self.root / "backend/JAVA").mkdir(parents=True)
@@ -92,6 +94,9 @@ class DeploymentTests(unittest.TestCase):
         for name in ("backend", "frontend"):
             (inputs / name).mkdir(parents=True, mode=0o755)
             (inputs / name / "Dockerfile.production").write_text("FROM scratch\n")
+        module = Path("backend/modules/discord_config.py")
+        (inputs / module).parent.mkdir()
+        (inputs / module).write_bytes((SCRIPT.parents[1] / module).read_bytes())
         (inputs / "docker-compose.deploy.yml").write_text("services: {}\n")
         with tarfile.open(self.root / "incoming" / self.upload, "w") as archive:
             for entry in inputs.iterdir():
@@ -118,7 +123,7 @@ class DeploymentTests(unittest.TestCase):
     def assert_data_preserved(self):
         self.assertEqual((self.root / "data/world-sentinel").read_text(), "preserve-world")
         self.assertEqual((self.root / "backend/JAVA/java-sentinel").read_text(), "preserve-java")
-        self.assertIn("private-test-code", (self.root / ".env").read_text())
+        self.assertIn("https://panel.example.org", (self.root / ".env").read_text())
 
     def test_success_keeps_storage_and_records_commit(self):
         result = self.run_deploy()
@@ -127,7 +132,7 @@ class DeploymentTests(unittest.TestCase):
         source = self.root / "releases" / CURRENT / "backend/Dockerfile.production"
         self.assertEqual(source.stat().st_mode & 0o444, 0o444)
         self.assert_data_preserved()
-        self.assertNotIn("private-test-code", result.stdout + result.stderr)
+        self.assertNotIn("https://panel.example.org", result.stdout + result.stderr)
 
     def test_already_healthy_release_does_not_restart_live_games(self):
         folder = self.root / "releases" / CURRENT
@@ -230,21 +235,22 @@ class DeploymentTests(unittest.TestCase):
         rollback = [c for c in self.calls() if "up" in c["args"]][-1]["args"]
         self.assertLess(rollback.index(str(snapshot0)), rollback.index(str(snapshot1)))
 
-    def test_example_admin_code_is_rejected_without_logging_it(self):
-        result = self.run_deploy(ADMIN_CODE="replace-with-a-long-unique-admin-code")
+    def test_missing_discord_configuration_is_rejected(self):
+        result = self.run_deploy(DISCORD_ADMIN="")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(any("build" in call["args"] for call in self.calls()))
-        self.assertNotIn("replace-with-a-long-unique-admin-code", result.stdout + result.stderr)
 
-    def test_existing_administrator_is_preserved_with_an_old_seed_code(self):
+    def test_existing_discord_configuration_takes_precedence(self):
         database = self.root / "data/marchitect.sqlite3"
+        saved = json.dumps({"admin_id": "100000000000000001", "client_id": "100000000000000002",
+                            "redirect_uri": "https://panel.example.org/discord/callback"})
         with sqlite3.connect(database) as connection:
             connection.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-            connection.execute("INSERT INTO settings VALUES (?, ?)", ("admin_code_hash", "existing-hash"))
-        result = self.run_deploy(ADMIN_CODE="ADMIN")
+            connection.execute("INSERT INTO settings VALUES (?, ?)", ("discord_auth", saved))
+        result = self.run_deploy(DISCORD_ADMIN="")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         with sqlite3.connect(database) as connection:
-            self.assertEqual(connection.execute("SELECT value FROM settings WHERE key = 'admin_code_hash'").fetchone(), ("existing-hash",))
+            self.assertEqual(connection.execute("SELECT value FROM settings WHERE key = 'discord_auth'").fetchone(), (saved,))
         self.assert_data_preserved()
 
     def test_missing_env_refuses_without_replacing_containers(self):

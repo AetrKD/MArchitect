@@ -7,7 +7,6 @@ import tempfile
 import time
 import unittest
 import zipfile
-from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -18,8 +17,8 @@ from pydantic import ValidationError
 from modules import time_settings, auth, instance_rules as rules, instance_store as store, instances, server_process as process, task_store
 
 
-def session(role, code_id=None):
-    return {"role": role, "code_id": code_id, "expires": time.monotonic() + 3600}
+def session(role):
+    return {"role": role, "expires": time.monotonic() + 3600}
 
 
 class RuleTests(unittest.TestCase):
@@ -155,40 +154,6 @@ class StorageTests(unittest.TestCase):
                 with self.assertRaises(HTTPException): process.stop(path)
             with patch.object(process, "find_process_id", return_value=123), patch.object(process, "synchronize_status", return_value={"status": "running"}), patch.object(process.subprocess, "Popen") as popen:
                 self.assertEqual(process.start(path)["status"], "running"); popen.assert_not_called()
-
-
-class AuthTests(unittest.TestCase):
-    def test_legacy_upgrade_revocation_expiration_and_logout(self):
-        import sqlite3
-        with tempfile.TemporaryDirectory() as temporary:
-            database = Path(temporary) / "auth.sqlite3"
-            with patch.object(auth, "AUTH_DATABASE", database), patch.object(auth, "INITIAL_ADMIN_CODE", "admin-secret"), patch.dict(auth.SESSIONS, {}, clear=True), patch.dict(auth.LOGIN_ATTEMPTS, {}, clear=True):
-                asyncio.run(auth.initialize_auth_database())
-                with closing(sqlite3.connect(database)) as db:
-                    db.execute("UPDATE settings SET value = ? WHERE key = 'admin_code_hash'", (auth.code_hash("admin-secret"),)); db.commit()
-                app = FastAPI(); app.include_router(auth.router)
-                with TestClient(app) as client:
-                    login = client.post("/auth/login", json={"code": "admin-secret"}); self.assertEqual(login.status_code, 200)
-                    token = login.json()["token"]; admin = {"X-MArchitect-Token": token}
-                    with closing(sqlite3.connect(database)) as db:
-                        self.assertTrue(db.execute("SELECT value FROM settings WHERE key = 'admin_code_hash'").fetchone()[0].startswith("scrypt$"))
-                    issued = client.post("/auth/user-codes", headers=admin).json()
-                    user = client.post("/auth/login", json={"code": issued["code"]}).json()["token"]
-                    self.assertEqual(auth.session_role(user), "user")
-                    self.assertEqual(client.delete("/auth/user-codes/" + str(issued["id"]), headers=admin).status_code, 204)
-                    self.assertIsNone(auth.session_role(user))
-                    response = client.put("/auth/admin-code", headers=admin, json={"current_code": "admin-secret", "new_code": "changed-secret", "confirmation": "changed-secret"})
-                    self.assertEqual(response.status_code, 200); self.assertIsNone(auth.session_role(token))
-                    token = client.post("/auth/login", json={"code": "changed-secret"}).json()["token"]
-                    auth.SESSIONS[token]["expires"] = 0; self.assertIsNone(auth.session_role(token))
-                    token = client.post("/auth/login", json={"code": "changed-secret"}).json()["token"]
-                    client.post("/auth/logout", headers={"X-MArchitect-Token": token}); self.assertIsNone(auth.session_role(token))
-
-    def test_login_rate_limit(self):
-        with patch.dict(auth.LOGIN_ATTEMPTS, {"testclient": __import__("collections").deque([time.monotonic()] * 10)}, clear=True):
-            app = FastAPI(); app.include_router(auth.router)
-            with TestClient(app) as client:
-                self.assertEqual(client.post("/auth/login", json={"code": "invalid"}).status_code, 429)
 
 
 class TaskTests(unittest.TestCase):

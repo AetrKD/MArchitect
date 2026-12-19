@@ -1,8 +1,8 @@
 import api from "./api.js";
 
 const flowKey = "marchitect-discord-flow";
-export async function authorize(settings) {
-  const { data } = await api.post(settings ? "/auth/discord/link" : "/auth/discord/start", settings || {});
+export async function authorize() {
+  const { data } = await api.post("/auth/discord/start");
   sessionStorage.setItem(flowKey, JSON.stringify({ state: data.state, proof: data.proof }));
   window.location.assign(data.url);
 }

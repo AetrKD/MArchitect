@@ -34,7 +34,7 @@ app.add_middleware(
 @app.middleware("http")
 async def require_api_session(request: Request, call_next):
     """Require a valid session for every API route except login and health checks."""
-    if request.method == "OPTIONS" or request.url.path in {"/", "/auth/login", "/auth/mode", "/auth/discord/start", "/auth/discord/finish", "/docs", "/openapi.json"}:
+    if request.method == "OPTIONS" or request.url.path in {"/", "/auth/discord/start", "/auth/discord/finish", "/docs", "/openapi.json"}:
         return await call_next(request)
     # 이미지와 파일 다운로드는 브라우저가 사용자 정의 헤더를 붙일 수 없으므로,
     # 읽기 전용 GET 요청에 한해 URL 토큰도 허용합니다.
@@ -62,7 +62,7 @@ app.include_router(domain_settings_router)
 
 @app.on_event("startup")
 async def prepare_auth_database():
-    """서버 시작 전에 접근 코드용 SQLite 데이터베이스를 준비합니다."""
+    """서버 시작 전에 Discord 인증용 SQLite 데이터베이스를 준비합니다."""
     server_process.SHUTTING_DOWN.clear()
     await initialize_auth_database()
     sync_domain_settings()
