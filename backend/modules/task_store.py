@@ -27,6 +27,9 @@ class TaskRecord(dict):
 
 def persist_tasks():
     with TASK_LOCK:
+        finished = [key for key, task in TASKS.items() if task["status"] in {"completed", "failed"}]
+        for key in finished[:-200]:
+            del TASKS[key]
         atomic_json(TASK_FILE, {"tasks": list(TASKS.values())})
 
 
@@ -37,7 +40,7 @@ def restore_tasks():
             record = TaskRecord(saved)
             TASKS[record["id"]] = record
             if record["status"] in {"queued", "running"}:
-                record.update(status="failed", error="백엔드 재시작으로 작업이 중단되었습니다. 다시 시도하세요.", updated_at=now())
+                dict.update(record, status="failed", error="백엔드 재시작으로 작업이 중단되었습니다. 다시 시도하세요.", updated_at=now())
     # Only app-owned uncommitted staging folders are removed; completed instances remain untouched.
     for base in (INSTANCE_DIR, JAVA_INSTALL_DIR):
         for path in base.glob(".install-*"):
@@ -86,12 +89,13 @@ def start_task(title: str, work) -> dict:
 
 def update_progress(record: dict, progress: int, message: str | None = None, indeterminate: bool | None = None) -> None:
     """진행률 범위를 제한해 저장하고 필요하면 현재 단계를 함께 기록합니다."""
-    record.update(progress=max(0, min(progress, 99)), updated_at=now())
+    changes = {"progress": max(0, min(progress, 99))}
     if message:
-        record["message"] = message[:300]
+        changes["message"] = message[:300]
     if indeterminate is not None:
-        record["indeterminate"] = indeterminate
-    persist_tasks()
+        changes["indeterminate"] = indeterminate
+    if any(record.get(key) != value for key, value in changes.items()):
+        record.update(**changes, updated_at=now())
 
 
 @router.get("")

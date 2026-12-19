@@ -47,11 +47,16 @@ def instance_lock(instance_path: Path):
 @contextmanager
 def maintenance(instance_path: Path):
     """Reserve a stopped instance across asynchronous file operations."""
-    from modules.server_process import find_process_id
+    from modules.server_process import find_process_id, _is_supervisor
     key = str(instance_path.resolve())
     with instance_lock(instance_path):
         if key in MAINTENANCE or find_process_id(instance_path.name) is not None:
             raise HTTPException(409, "서버를 정지하고 진행 중인 파일 작업이 끝난 뒤 다시 시도하세요.")
+        # The launcher can be alive before Java appears in /proc.
+        if (instance_path / "instance.json").is_file():
+            pid = read_instance(instance_path).get("supervisor_pid")
+            if pid and _is_supervisor(pid, instance_path):
+                raise HTTPException(409, "서버 시작 또는 종료가 끝난 뒤 다시 시도하세요.")
         MAINTENANCE.add(key)
     try:
         yield
