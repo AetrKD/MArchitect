@@ -71,7 +71,7 @@ async def online(port):
             writer.close()
 
 
-async def respond(reader, writer, handle):
+async def respond(reader, writer, handle, appearance=None):
     """Only a Login Start may wake Java. Status requests are read-only."""
     try:
         async with asyncio.timeout(5):
@@ -93,6 +93,12 @@ async def respond(reader, writer, handle):
                 payload = {"version": {"name": "MArchitect", "protocol": version},
                            "players": {"max": 0, "online": 0},
                            "description": {"text": handle(False)}}
+                if appearance:
+                    info = await asyncio.to_thread(appearance)
+                    if info.get("motd"):
+                        payload["description"]["text"] = info["motd"][:512]
+                    if info.get("icon"):
+                        payload["favicon"] = info["icon"]
             else:
                 name = await text(request, 64)
                 if not 1 <= len(name.strip()) <= 16:

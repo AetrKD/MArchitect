@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 
 from fastapi import HTTPException
 from modules.instance_store import read_instance
+from modules.server_listing import listing
 from modules import instance_rules as rules, minecraft_status as protocol, server_process as process
 
 log = logging.getLogger(__name__)
@@ -122,7 +123,15 @@ class Automation:
         task = asyncio.current_task()
         self.clients.add(task)
         try:
-            await protocol.respond(reader, writer, lambda login: self.wake(path, port, login))
+            def appearance():
+                try:
+                    info = listing(path)
+                    if rules.is_start_restricted(path):
+                        info["motd"] = None
+                    return info
+                except (OSError, ValueError):
+                    return {}
+            await protocol.respond(reader, writer, lambda login: self.wake(path, port, login), appearance)
         finally:
             self.clients.discard(task)
 

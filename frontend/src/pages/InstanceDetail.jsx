@@ -2,6 +2,7 @@ import { File as FileIcon, Folder } from "lucide-react";
 import { connectConsole } from "../lib/live.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import api, { apiFileUrl, apiWebSocketUrl } from "../lib/api.js";
+import ServerListing from "../components/ServerListing.jsx";
 import InstanceRules from "../components/InstanceRules.jsx";
 const NAV_ITEMS = [
   ["overview", "개요"],
@@ -44,12 +45,10 @@ function InstanceDetail({ instance, isAdmin, language, onBack, onToggleServer, o
   const [launchTarget, setLaunchTarget] = useState("");
   const [launchKind, setLaunchKind] = useState("jar");
   const [instanceName, setInstanceName] = useState(instance.name);
-  const [iconVersion, setIconVersion] = useState(instance.server_icon_updated_at || "");
   const [consoleLines, setConsoleLines] = useState([]);
   const [consoleInput, setConsoleInput] = useState("");
   const consoleSocket = useRef(null);
   const consoleOutput = useRef(null);
-  const iconInput = useRef(null);
   const [properties, setProperties] = useState("");
   const [eula, setEula] = useState("");
   const [whitelist, setWhitelist] = useState([]);
@@ -195,23 +194,6 @@ function InstanceDetail({ instance, isAdmin, language, onBack, onToggleServer, o
     onNotify("서버를 강제 종료했습니다.");
   }
 
-  async function uploadServerIcon(event) {
-    // Validate and save the selected icon through the instance settings API.
-    const iconFile = event.target.files?.[0];
-    if (!iconFile) return;
-    const formData = new FormData();
-    formData.append("icon_file", iconFile);
-    try {
-      const response = await api.post(`/instances/${instance.id}/server-icon`, formData);
-      setIconVersion(response.data.server_icon_updated_at);
-      onNotify("서버 아이콘을 저장했습니다.");
-    } catch (requestError) {
-      onNotify(requestError.response?.data?.detail ?? "서버 아이콘을 저장하지 못했습니다.", "error");
-    } finally {
-      event.target.value = "";
-    }
-  }
-
   async function deleteThisInstance() {
     // 확인을 받은 뒤 인스턴스 전체 삭제를 상위 화면에 요청하고 목록으로 돌아갑니다.
     if (!await onConfirm({ title: "서버 삭제", titleEn: "Delete server", message: `"${instance.name}" 게임 서버와 모든 파일을 삭제할까요? 이 작업은 되돌릴 수 없습니다.`, messageEn: `Delete "${instance.name}" and all of its server files? This cannot be undone.`, confirmLabel: "삭제", confirmLabelEn: "Delete" })) return;
@@ -267,7 +249,7 @@ function InstanceDetail({ instance, isAdmin, language, onBack, onToggleServer, o
 
       {activeTab === "instance-settings" && <>
         <section className="management-section"><h2>서버 이름</h2><input value={instanceName} onChange={(event) => setInstanceName(event.target.value)} disabled={!isAdmin} />{isAdmin && <button className="create-button" type="button" onClick={() => save("name", { name: instanceName }, "서버 이름을 저장했습니다.")}>저장</button>}</section>
-        <section className="management-section"><h2>서버 아이콘</h2><p className="section-description">64 × 64 픽셀의 PNG 이미지를 선택하세요.</p><div className="server-icon-upload">{iconVersion ? <img src={`${apiFileUrl(`/instances/${instance.id}/server-icon`)}&v=${encodeURIComponent(iconVersion)}`} alt="서버 아이콘 미리보기" /> : <span className="server-icon stopped">◆</span>}<input ref={iconInput} className="visually-hidden" type="file" accept="image/png,.png" onChange={uploadServerIcon} />{isAdmin && <button className="create-button" type="button" onClick={() => iconInput.current?.click()}>{isEnglish ? "Upload icon" : "아이콘 업로드"}</button>}</div></section>
+        {isAdmin && <ServerListing key={instance.id} instance={instance} en={isEnglish} onNotify={onNotify} />}
         <section className="management-section danger-zone"><h2>서버 삭제</h2><p className="section-description">이 게임 서버와 월드, 모드, 플러그인을 포함한 모든 파일을 삭제합니다. 삭제 후에는 되돌릴 수 없습니다.</p>{isAdmin && <button className="delete-button" type="button" onClick={deleteThisInstance}>서버 삭제</button>}</section>
       </>}
 

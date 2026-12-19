@@ -63,6 +63,28 @@ class AutomationTests(unittest.IsolatedAsyncioTestCase):
             writer.close()
             await writer.wait_closed()
 
+    async def test_status_listing_refreshes_without_starting(self):
+        from modules.server_listing import save_listing
+        from PIL import Image
+        await self.select("one")
+        Image.new("RGB", (64, 64)).save(self.path / "server-icon.png")
+        for message in ["첫 줄\n둘째 줄", "§bupdated"]:
+            save_listing(self.path, message)
+            reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
+            try:
+                hello = b"\x00" + mc.varint(767) + mc.string("localhost") + struct.pack(">H", self.port)
+                writer.write(mc.packet(hello + b"\x01") + mc.packet(b"\x00"))
+                await writer.drain()
+                reply = await asyncio.wait_for(mc.frame(reader, 131072), 3)
+                self.assertEqual(await mc.integer(reply), 0)
+                payload = json.loads(await mc.text(reply, 131067))
+                self.assertEqual(payload["description"]["text"], message)
+                self.assertTrue(payload["favicon"].startswith("data:image/png;base64,"))
+            finally:
+                writer.close()
+                await writer.wait_closed()
+        self.start.assert_not_called()
+
     async def test_only_selected_login_wakes_and_port_is_released(self):
         self.assertEqual((await self.select("one"))["state"], "listening")
         self.assertEqual(await mc.online(self.port), 0)
