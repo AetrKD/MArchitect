@@ -1,21 +1,44 @@
+import { useState } from "react";
+import { Play, Square, ChevronRight, LoaderCircle } from "lucide-react";
 import { apiFileUrl } from "../lib/api.js";
 import { getMessages } from "../i18n/translations.js";
+import { formatBytes } from "../lib/formatBytes.js";
 
-/** Render one instance row and prevent duplicate lifecycle requests. */
-function InstanceCard({ instance, language, isAdmin, onSelect, onToggleServer }) {
-  const { common, status, instances } = getMessages(language);
-  const isRunning = instance.status === "running";
-  const isChangingState = instance.status === "starting" || instance.status === "stopping";
-  const statusLabel = status[instance.status] ?? status.stopped;
-  return <article className="instance-row">
-    <button className="instance-summary" type="button" onClick={() => onSelect(instance.id)}>
-      <span className={`server-icon ${instance.status}`}>{instance.server_icon_updated_at ? <img src={`${apiFileUrl(`/instances/${instance.id}/server-icon`)}&v=${encodeURIComponent(instance.server_icon_updated_at)}`} alt="" /> : "◆"}</span>
-      <span><strong>{instance.name}</strong><small>{instance.jar_filename ?? instances.noJar}</small></span>
-      <span className={`status ${instance.status}`}>{statusLabel}</span>
-      <span className="chevron">›</span>
-    </button>
-    <button className={isRunning ? "stop-button" : "start-button"} type="button" title={!isAdmin && instance.start_restricted && !isRunning ? (language === "en" ? "Starts are restricted at this time" : "현재는 서버 시작 제한 시간입니다") : undefined} disabled={isChangingState || (!isAdmin && instance.start_restricted && !isRunning)} onClick={() => onToggleServer(instance.id)}>{isChangingState ? statusLabel : isRunning ? common.stop : !isAdmin && instance.start_restricted ? (language === "en" ? "Restricted" : "이용 제한 시간") : common.start}</button>
-  </article>;
+function Block({ id }) {
+  const hue = [150, 260, 204, 26, 340][Array.from(String(id)).reduce((a,c) => a + c.charCodeAt(0), 0) % 5];
+  return <svg viewBox="0 0 32 34" width="33" height="35" aria-hidden="true" style={{color: 'hsl(' + hue + ' 66% 63%)'}}>
+    <path fill="currentColor" d="M16 0 31 8v17L16 34 1 25V8Z"/>
+    <path fill="white" opacity=".35" d="M16 0 31 8 16 17 1 8ZM8 12l5 3v5l-5-3Z"/>
+    <path fill="#111631" opacity=".35" d="M16 17 31 8v17l-15 9ZM1 19l6 3v6l-6-3Z"/>
+    <path fill="currentColor" d="m20 19 5-3v5l-5 3ZM9 8l5-3 5 3-5 3Z"/>
+  </svg>;
 }
 
-export default InstanceCard;
+export default function InstanceCard({ instance, language, isAdmin, onSelect, onToggleServer }) {
+  const [pending, setPending] = useState(false);
+  const { common, status, instances } = getMessages(language);
+  const running = instance.status === "running";
+  const busy = pending || ["starting", "stopping"].includes(instance.status);
+  const restricted = !isAdmin && instance.start_restricted && !running;
+  const label = status[instance.status] ?? status.stopped;
+  const action = restricted ? (language === "en" ? "Restricted" : "이용 제한") : running ? common.stop : common.start;
+  const usage = instance.resource_metrics;
+  async function toggle() {
+    setPending(true);
+    try { await onToggleServer(instance.id); }
+    finally { setPending(false); }
+  }
+  return <article className="server-row">
+    <button className="server-link" onClick={() => onSelect(instance.id)}>
+      <span className="server-icon">{instance.server_icon_updated_at ? <img src={apiFileUrl("/instances/" + instance.id + "/server-icon") + "&v=" + encodeURIComponent(instance.server_icon_updated_at)} alt=""/> : <Block id={instance.id}/>}</span>
+      <span className="server-name"><strong>{instance.name}</strong><small>{instance.jar_filename ?? instances.noJar}</small></span>
+      <span className={"status " + instance.status}>{label}</span>
+      <span className="usage"><small>CPU</small>{usage ? usage.cpu_percent + "%" : "—"}</span>
+      <span className="usage"><small>{language === "en" ? "Memory" : "메모리"}</small>{formatBytes(usage?.memory_used)}</span>
+      <ChevronRight size={17}/>
+    </button>
+    <button className={running ? "stop-button" : "start-button"} disabled={busy || restricted} onClick={toggle} aria-label={instance.name + " " + action}>
+      {busy ? <LoaderCircle className="spin"/> : running ? <Square/> : <Play/>}{busy && !pending ? label : action}
+    </button>
+  </article>;
+}
