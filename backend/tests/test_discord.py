@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import hashlib
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -26,28 +27,22 @@ class DiscordTests(unittest.TestCase):
         folder = self.enterContext(tempfile.TemporaryDirectory())
         self.db = Path(folder) / "auth.sqlite3"
         self.enterContext(patch.object(auth, "AUTH_DATABASE", self.db))
-        self.enterContext(patch.object(auth, "INITIAL_ADMIN_CODE", "test-only-admin"))
-        self.enterContext(patch.object(auth, "INITIAL_USER_CODE", "test-only-user"))
-        for data in (auth.SESSIONS, auth.LOGIN_ATTEMPTS, discord.PENDING):
+        self.enterContext(patch.object(auth, "DISCORD", None))
+        self.enterContext(patch.dict(os.environ, {
+            "MARCHITECT_DISCORD_CLIENT_ID": APP, "MARCHITECT_DISCORD_ADMIN_ID": ADMIN,
+            "MARCHITECT_PUBLIC_ORIGIN": SITE,
+        }))
+        for data in (auth.SESSIONS, discord.PENDING):
             self.enterContext(patch.dict(data, {}, clear=True))
         asyncio.run(auth.initialize_auth_database())
         app = FastAPI()
         app.include_router(auth.router)
         app.include_router(discord.router)
         self.client = self.enterContext(TestClient(app, headers={"Origin": SITE}))
-        self.admin = {"X-MArchitect-Token": self.sign_in("test-only-admin")}
-        self.user = {"X-MArchitect-Token": self.sign_in("test-only-user")}
         self.identity = self.enterContext(patch.object(discord, "identity", return_value=ADMIN))
 
-    def sign_in(self, code):
-        return self.client.post("/auth/login", json={"code": code}).json()["token"]
-
-    def begin(self, link=True):
-        if link:
-            response = self.client.post("/auth/discord/link", headers=self.admin,
-                                        json={"client_id": APP, "admin_id": ADMIN})
-        else:
-            response = self.client.post("/auth/discord/start")
+    def begin(self):
+        response = self.client.post("/auth/discord/start")
         self.assertEqual(response.status_code, 200, response.text)
         data = response.json()
         params = parse_qs(urlsplit(data["url"]).query)
@@ -70,43 +65,50 @@ class DiscordTests(unittest.TestCase):
         self.assertEqual(result.json()["role"], "admin")
         self.assertEqual(self.finish(data).status_code, 400)
         self.assertEqual(len(auth.SESSIONS), 1)
-        self.assertEqual(self.client.get("/auth/discord/users", headers=self.admin).status_code, 401)
-        asyncio.run(auth.initialize_auth_database())
-        self.assertTrue(self.client.get("/auth/mode").json()["discord"])
+        token = result.json()["token"]
+        self.client.post("/auth/logout", headers={"X-MArchitect-Token": token})
+        self.assertIsNone(auth.session_role(token))
+        token = self.finish(self.begin()).json()["token"]
+        auth.SESSIONS[token]["expires"] = 0
+        self.assertIsNone(auth.session_role(token))
+
+    def test_upgrade_preserves_discord_only(self):
         with closing(sqlite3.connect(self.db)) as db:
-            self.assertIsNone(db.execute("SELECT value FROM settings WHERE key='admin_code_hash'").fetchone())
-            self.assertEqual(db.execute("SELECT count(*) FROM user_codes").fetchone()[0], 0)
-        for code in ("test-only-admin", "test-only-user"):
-            self.assertEqual(self.client.post("/auth/login", json={"code": code}).status_code, 410)
-        headers = {"X-MArchitect-Token": result.json()["token"]}
-        self.assertEqual(self.client.post("/auth/user-codes", headers=headers).status_code, 410)
-        self.assertEqual(self.finish(self.begin(False)).json()["role"], "admin")
+            db.execute("INSERT INTO discord_users VALUES (?)", (USER,))
+            db.execute("INSERT INTO settings VALUES ('admin_code_hash', 'obsolete')")
+            db.execute("CREATE TABLE user_codes(id INTEGER)")
+            db.commit()
+        with patch.dict(os.environ, {"MARCHITECT_DISCORD_ADMIN_ID": USER}):
+            asyncio.run(auth.initialize_auth_database())
+            asyncio.run(auth.initialize_auth_database())
+        self.assertEqual(auth.DISCORD["admin_id"], ADMIN)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM settings WHERE key='admin_code_hash'").fetchone())
+            self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name='user_codes'").fetchone())
+            self.assertEqual(db.execute("SELECT id FROM discord_users").fetchone(), (USER,))
+        routes = self.client.get("/openapi.json").json()["paths"]
+        self.assertEqual(set(routes), {"/auth/logout", "/auth/discord/start", "/auth/discord/finish",
+                                       "/auth/discord/users", "/auth/discord/users/{user_id}"})
 
     def test_allowlist_and_revoke(self):
         admin = {"X-MArchitect-Token": self.finish(self.begin()).json()["token"]}
         endpoint = "/auth/discord/users"
         self.identity.return_value = USER
-        self.assertEqual(self.finish(self.begin(False)).status_code, 403)
+        self.assertEqual(self.finish(self.begin()).status_code, 403)
         self.assertEqual(self.client.post(endpoint, json={"id":USER}, headers=admin).status_code, 200)
-        session = self.finish(self.begin(False)).json()
+        session = self.finish(self.begin()).json()
         self.assertEqual(session["role"], "user")
         self.assertEqual(self.client.get(endpoint, headers={"X-MArchitect-Token":session["token"]}).status_code, 403)
         self.client.delete(endpoint + "/" + USER, headers=admin)
         self.assertIsNone(auth.session_role(session["token"]))
-        self.assertEqual(self.finish(self.begin(False)).status_code, 403)
-
-    def test_failed_link_does_not_retire_codes(self):
-        body = {"client_id":APP, "admin_id":ADMIN}
-        self.assertEqual(self.client.post("/auth/discord/link", headers=self.user, json=body).status_code, 403)
-        self.assertEqual(self.client.post("/auth/discord/link", headers={**self.admin, "Origin":"http://public.example.org"}, json=body).status_code, 400)
-        self.identity.return_value = USER
         self.assertEqual(self.finish(self.begin()).status_code, 403)
-        self.identity.return_value = ADMIN
-        data = self.begin()
-        self.client.post("/auth/logout", headers=self.admin)
-        self.assertEqual(self.finish(data).status_code, 403)
-        self.assertFalse(self.client.get("/auth/mode").json()["discord"])
-        self.assertTrue(self.sign_in("test-only-admin"))
+
+    def test_origin_and_required_settings(self):
+        for origin in ("http://public.example.org", "https://other.example.org"):
+            self.assertEqual(self.client.post("/auth/discord/start", headers={"Origin": origin}).status_code, 400)
+        for invalid in ({"MARCHITECT_DISCORD_ADMIN_ID": ""}, {"MARCHITECT_PUBLIC_ORIGIN": "http://public.example.org"}):
+            with self.assertRaises(ValueError):
+                auth.discord_settings(None, {**os.environ, **invalid})
 
     def test_expired_flow(self):
         flow = self.begin()

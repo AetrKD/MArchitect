@@ -238,7 +238,7 @@ input:not([type=range],[type=file]),select,.create-button,.cancel-button,.start-
 .login-preferences select,.login-preferences button {min-height:36px;font-size:13px}
 .login-card h1 {margin:0 0 8px}
 .login-description {line-height:1.55;margin-bottom:24px}
-.login-card form,.instance-form {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.instance-form {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .login-button {margin-top:8px}
 .section-intro {margin-bottom:24px}
 .section-intro h1 {margin-bottom:6px}
@@ -262,17 +262,6 @@ input:not([type=range],[type=file]),select,.create-button,.cancel-button,.start-
 }
 .instance-form > .create-button,.form-actions {margin-top:12px}
 .dashboard.create-page {max-width:760px}
-.preferences-page {display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space);align-items:start}
-.preferences-page > :is(.section-intro,.management-section) {margin:0}
-@media(min-width:1100px) {
-  .preferences-page {grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
-  .preferences-page > :is(.section-intro,.management-section:last-child) {grid-column:1/-1}
-  .preferences-page .management-section {grid-template-rows:auto auto 1fr}
-  .preferences-page .instance-form {display:flex;flex-direction:column}
-  .preferences-page .instance-form > button {margin-top:auto;align-self:end}
-  .preferences-page .instance-form > :nth-last-child(2) {margin-bottom:12px}
-  .preferences-page .management-section:nth-last-child(2) {grid-template-rows:auto 1fr}
-}
 .runtime-list li:not(.task-list li) {padding:16px;gap:5px 16px;border-radius:10px}
 .runtime-list li:not(.task-list li) > span {grid-column:1;font-size:13px;color:var(--muted)}
 .runtime-list code {font-size:13px}
@@ -350,9 +339,5 @@ input:not([type=range],[type=file]),select,.create-button,.cancel-button,.start-
   .access-form label:has(input[type=number]) {display:flex;align-items:center;justify-content:space-between;gap:8px}
   .access-form input[type=number] {flex:none;width:88px;margin:0}
 }
-.discord-setup {grid-column:1/-1}
-.discord-setup a {color:var(--accent)}
-.preferences-page .discord-setup {grid-template-rows:auto;margin-top:0}
-.discord-setup .command-preview {user-select:all}
 .management-section [role=alert] {color:#ff9da9}
 :root[data-theme=light] .management-section [role=alert] {color:var(--danger)}
