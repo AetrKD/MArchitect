@@ -1,3 +1,4 @@
+import { File as FileIcon, Folder } from "lucide-react";
 import { connectConsole } from "../lib/live.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import api, { apiFileUrl, apiWebSocketUrl } from "../lib/api.js";
@@ -28,7 +29,7 @@ function withoutMemoryJvmArgs(value) {
   return value.replace(/(^|\s)-Xm[sx]\S+/g, "$1").replace(/\s+/g, " ").trim();
 }
 
-function InstanceDetail({ instance, isAdmin, language, onBack, onToggleServer, onDelete, onNotify, onLogout, onConfirm }) {
+function InstanceDetail({ instance, isAdmin, language, onBack, onToggleServer, onDelete, onNotify, onConfirm }) {
   // 선택한 인스턴스의 설정, 파일 목록과 현재 탭 상태를 관리합니다.
   const [activeTab, setActiveTab] = useState("overview");
   const [jvmArgs, setJvmArgs] = useState("");
@@ -217,23 +218,32 @@ function InstanceDetail({ instance, isAdmin, language, onBack, onToggleServer, o
     if (await onDelete(instance.id)) onBack();
   }
 
+  const tabs = [
+    NAV_ITEMS[0], ["rules", isEnglish ? "Access hours" : "접속 시간"], ...NAV_ITEMS.slice(1),
+    ...(extensions.mods.exists ? [["mods", "모드"]] : []),
+    ...(extensions.plugins.exists ? [["plugins", "플러그인"]] : []),
+    ...(extensions.config.exists ? [["config", "설정 파일"]] : []),
+  ];
+  const navLabel = isEnglish ? "Server sections" : "게임 서버 상세 메뉴";
+
   return (
     <main className={`dashboard detail-page ${activeTab === "overview" ? "console-active" : ""}`}>
-      <div className="detail-topbar">
-        <span />
-        <button className="logout-button" type="button" onClick={onLogout}>로그아웃</button>
-      </div>
-      <section className="detail-card">
-        <div className="detail-heading">
-          <div>
-            <span className={`status ${instance.status}`}>{statusLabel}</span>
+      <header className="detail-heading">
+          <div className="server-title">
             <h1>{instance.name}</h1>
+            <span className={`status ${instance.status}`}>{statusLabel}</span>
             <p>{instance.jar_filename}</p>
           </div>
           <div className="header-actions"><button className={isRunning ? "stop-button" : "start-button"} type="button" title={instance.start_restricted && !isRunning ? (isEnglish ? "Starts are restricted at this time" : "현재는 서버 시작 제한 시간입니다") : undefined} disabled={instance.status === "starting" || instance.status === "stopping" || (instance.start_restricted && !isRunning)} onClick={changeServerState}>{instance.status === "starting" ? "서버 시작 중..." : instance.status === "stopping" ? "서버 종료 중..." : isRunning ? "서버 정지" : "서버 시작"}</button>{isAdmin && (isRunning || instance.status === "starting" || instance.status === "stopping") && <button className="delete-button force-stop-button" type="button" onClick={forceStopServer}>강제 종료</button>}</div>
-        </div>
-      </section>
-
+      </header>
+      {isAdmin && <nav className="detail-nav" aria-label={navLabel}>
+        {tabs.map(([id, label]) => <button className={activeTab === id ? "active" : ""}
+          aria-current={activeTab === id ? "page" : undefined}
+          type="button" key={id} onClick={() => setActiveTab(id)}>{label}</button>)}
+        <select aria-label={navLabel} value={activeTab} onChange={event => setActiveTab(event.target.value)}>
+          {tabs.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
+      </nav>}
 
       {activeTab === "overview" && <section className="management-section console-section"><div className="console-title"><h2>서버 콘솔</h2>
         <span className={"status " + (connection === "online" ? "running" : "stopped")} role="status">{connectionLabel}</span></div>
@@ -272,9 +282,6 @@ function InstanceDetail({ instance, isAdmin, language, onBack, onToggleServer, o
       {activeTab === "world" && <FileBrowser instanceId={instance.id} area="world" title={isEnglish ? "World files" : "월드 파일"} isAdmin={isAdmin} onConfirm={onConfirm} clearable directoryUpload beforeUpload={<a className="create-button" href={apiFileUrl(`/instances/${instance.id}/world/download`)}>{isEnglish ? "Download world ZIP" : "월드 ZIP 다운로드"}</a>} />}
       {["mods", "plugins", "config"].includes(activeTab) && <FileBrowser instanceId={instance.id} area={activeTab} title={activeTab === "mods" ? isEnglish ? "Mods" : "모드" : activeTab === "plugins" ? isEnglish ? "Plugins" : "플러그인" : "설정 파일"} isAdmin={isAdmin} onConfirm={onConfirm} clearable />}
 
-      {isAdmin && <nav className="detail-nav" aria-label="게임 서버 상세 메뉴">
-        {[NAV_ITEMS[0], ["rules", isEnglish ? "Access hours" : "접속 시간"], ...NAV_ITEMS.slice(1), ...(extensions.mods.exists ? [["mods", "모드"]] : []), ...(extensions.plugins.exists ? [["plugins", "플러그인"]] : []), ...(extensions.config.exists ? [["config", "설정 파일"]] : [])].map(([id, label]) => <button className={activeTab === id ? "active" : ""} type="button" key={id} onClick={() => setActiveTab(id)}>{label}</button>)}
-      </nav>}
     </main>
   );
 }
@@ -421,7 +428,7 @@ function FileBrowser({ instanceId, area, title, isAdmin, onConfirm, beforeUpload
     }
   }
 
-  return <section className="management-section file-browser"><div className="file-browser-heading"><div><h2>{title}</h2><p className="file-path">/{currentPath}</p></div><div className="file-browser-buttons">{beforeUpload}{isAdmin && <>{clearable && <button className="delete-button" type="button" disabled={!exists || isUploading} onClick={clearDirectory}>전체 삭제</button>}<input ref={uploadInput} className="visually-hidden" type="file" multiple onChange={uploadFiles} />{directoryUpload && <><input ref={directoryInput} className="visually-hidden" type="file" multiple webkitdirectory="" onChange={uploadWorldDirectory} /><button className="cancel-button" type="button" disabled={!exists || isUploading} onClick={() => directoryInput.current?.click()}>월드 폴더 업로드</button></>}<button className="create-button" type="button" disabled={!exists || isUploading} onClick={() => uploadInput.current?.click()}>{isUploading ? "업로드 중..." : "파일 업로드"}</button></>}</div></div>{browserError && <p className="form-error">{browserError}</p>}{!exists ? <p className="empty-message">아직 폴더가 없습니다. 게임 서버를 실행하고 필요한 기능이 활성화되어 있는지 확인하세요.</p> : <><div className="file-browser-actions">{currentPath && <button className="cancel-button" type="button" onClick={goUp}>← 상위 폴더</button>}</div>{entries.length === 0 ? <p className="empty-message">이 폴더는 비어 있습니다.</p> : <ul className="file-list">{entries.map((entry) => <li key={entry.path} className={entry.type === "directory" ? "directory-entry" : ""}>{entry.type === "directory" ? <button className="directory-button" type="button" onClick={() => setCurrentPath(entry.path)}>📁 {entry.name}</button> : <><span>📄 {entry.name}</span><span className="file-size">{formatSize(entry.size)}</span>{canPreviewText(entry.name) && <button className="text-preview-button" type="button" onClick={() => previewText(entry)}>보기</button>}<a href={downloadUrl(entry.path)}>다운로드</a></>}{isAdmin && <button className="delete-button" type="button" onClick={() => deleteEntry(entry)}>삭제</button>}</li>)}</ul>}</>}{textPreview && <div className="text-preview-backdrop" role="presentation" onMouseDown={() => setTextPreview(null)}><article className="text-preview-modal" role="dialog" aria-modal="true" aria-label={`${textPreview.name} 내용`} onMouseDown={(event) => event.stopPropagation()}><div><h3>{textPreview.name}</h3><button className="cancel-button" type="button" onClick={() => setTextPreview(null)}>닫기</button></div><pre>{textPreview.content}</pre></article></div>}</section>;
+  return <section className="management-section file-browser"><div className="file-browser-heading"><div><h2>{title}</h2><p className="file-path">/{currentPath}</p></div><div className="file-browser-buttons">{beforeUpload}{isAdmin && <>{clearable && <button className="delete-button" type="button" disabled={!exists || isUploading} onClick={clearDirectory}>전체 삭제</button>}<input ref={uploadInput} className="visually-hidden" type="file" multiple onChange={uploadFiles} />{directoryUpload && <><input ref={directoryInput} className="visually-hidden" type="file" multiple webkitdirectory="" onChange={uploadWorldDirectory} /><button className="cancel-button" type="button" disabled={!exists || isUploading} onClick={() => directoryInput.current?.click()}>월드 폴더 업로드</button></>}<button className="create-button" type="button" disabled={!exists || isUploading} onClick={() => uploadInput.current?.click()}>{isUploading ? "업로드 중..." : "파일 업로드"}</button></>}</div></div>{browserError && <p className="form-error">{browserError}</p>}{!exists ? <p className="empty-message">아직 폴더가 없습니다. 게임 서버를 실행하고 필요한 기능이 활성화되어 있는지 확인하세요.</p> : <>{currentPath && <div className="file-browser-actions"><button className="cancel-button" type="button" onClick={goUp}>← 상위 폴더</button></div>}{entries.length === 0 ? <p className="empty-message">이 폴더는 비어 있습니다.</p> : <ul className="file-list">{entries.map((entry) => <li key={entry.path} className={entry.type === "directory" ? "directory-entry" : ""}>{entry.type === "directory" ? <button className="directory-button" type="button" onClick={() => setCurrentPath(entry.path)}><Folder size={17}/>{entry.name}</button> : <><span className="file-name"><FileIcon size={17}/>{entry.name}</span><span className="file-size">{formatSize(entry.size)}</span>{canPreviewText(entry.name) && <button className="text-preview-button" type="button" onClick={() => previewText(entry)}>보기</button>}<a href={downloadUrl(entry.path)}>다운로드</a></>}{isAdmin && <button className="delete-button" type="button" onClick={() => deleteEntry(entry)}>삭제</button>}</li>)}</ul>}</>}{textPreview && <div className="text-preview-backdrop" role="presentation" onMouseDown={() => setTextPreview(null)}><article className="text-preview-modal" role="dialog" aria-modal="true" aria-label={`${textPreview.name} 내용`} onMouseDown={(event) => event.stopPropagation()}><div><h3>{textPreview.name}</h3><button className="cancel-button" type="button" onClick={() => setTextPreview(null)}>닫기</button></div><pre>{textPreview.content}</pre></article></div>}</section>;
 }
 
 export default InstanceDetail;

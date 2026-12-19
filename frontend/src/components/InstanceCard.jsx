@@ -33,8 +33,10 @@ export default function InstanceCard({ instance, language, onSelect, onToggleSer
       <span className="server-icon">{instance.server_icon_updated_at ? <img src={apiFileUrl("/instances/" + instance.id + "/server-icon") + "&v=" + encodeURIComponent(instance.server_icon_updated_at)} alt=""/> : <Block id={instance.id}/>}</span>
       <span className="server-name"><strong>{instance.name}</strong><small>{instance.jar_filename ?? instances.noJar}</small></span>
       <span className={"status " + instance.status}>{label}</span>
-      <span className="usage"><small>CPU</small>{usage ? usage.cpu_percent + "%" : "—"}</span>
-      <span className="usage"><small>{language === "en" ? "Memory" : "메모리"}</small>{formatBytes(usage?.memory_used)}</span>
+      <span className="usage-pair">
+        <span className="usage"><small>CPU</small>{usage ? usage.cpu_percent + "%" : "—"}</span>
+        <span className="usage"><small>{language === "en" ? "Memory" : "메모리"}</small>{formatBytes(usage?.memory_used)}</span>
+      </span>
       <ChevronRight size={17}/>
     </button>
     <button className={running ? "stop-button" : "start-button"} disabled={busy || restricted} onClick={toggle} aria-label={instance.name + " " + action}>
