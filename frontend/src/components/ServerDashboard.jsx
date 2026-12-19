@@ -1,3 +1,4 @@
+import { pollVisible } from "../lib/live.js";
 import { useEffect, useState } from "react";
 import api from "../lib/api.js";
 import { getMessages } from "../i18n/translations.js";
@@ -32,11 +33,10 @@ function ServerDashboard({ instances, language }) {
   const { dashboard: text, status } = getMessages(language);
 
   useEffect(() => {
-    let isActive = true;
-    async function loadMetrics() {
+    async function loadMetrics(signal) {
       try {
-        const response = await api.get("/system/metrics");
-        if (!isActive) return;
+        const response = await api.get("/system/metrics", { signal });
+        if (signal.aborted) return;
         const sample = response.data;
         setMetrics(sample);
         setHistory((current) => ({
@@ -48,9 +48,7 @@ function ServerDashboard({ instances, language }) {
         // Keep the last successful graph when a sample fails temporarily.
       }
     }
-    loadMetrics();
-    const intervalId = window.setInterval(loadMetrics, 2000);
-    return () => { isActive = false; window.clearInterval(intervalId); };
+    return pollVisible(loadMetrics);
   }, []);
 
   if (!metrics) return <section className="dashboard-metrics"><h2>{text.dashboard}</h2><p className="empty-message">{text.loading}</p></section>;

@@ -14,7 +14,8 @@ import struct
 import time
 import zipfile
 from datetime import datetime, timezone
-from pathlib import Path, PurePosixPath
+from pathlib import Path
+from modules.worlds import world_root, backup_sources, stage_upload
 from typing import Literal
 from uuid import uuid4
 
@@ -25,6 +26,8 @@ from pydantic import BaseModel, Field
 
 from modules.instance_store import (
     maintenance,
+    MAINTENANCE,
+    instance_lock,
     DEFAULT_JAVA_PATH,
     DEFAULT_JVM_ARGS,
     INSTANCE_DIR,
@@ -84,7 +87,7 @@ def stopped_operation(function):
 
 def storage_root(instance_path: Path, area: StorageArea) -> Path:
     """파일 탐색기에 허용된 인스턴스 하위 폴더 하나를 반환합니다."""
-    return instance_path / area
+    return world_root(instance_path) if area == "world" else instance_path / area
 
 
 def is_text_file(path: Path) -> bool:
@@ -512,7 +515,10 @@ async def get_server_properties(instance_id: str):
 async def update_server_properties(instance_id: str, update: TextUpdate):
     """이미 있는 server.properties 파일 내용을 저장합니다."""
     instance_path = get_instance_path(instance_id)
-    write_text_file(instance_path, "server.properties", update.content)
+    with instance_lock(instance_path):
+        if str(instance_path.resolve()) in MAINTENANCE:
+            raise HTTPException(409, "파일 작업이 끝난 뒤 설정을 저장하세요.")
+        write_text_file(instance_path, "server.properties", update.content)
     return {"content": update.content}
 
 
@@ -581,7 +587,7 @@ async def browse_storage(instance_id: str, area: StorageArea, path: str = ""):
 @router.get("/{instance_id}/storage/{area}/text/{file_path:path}")
 async def read_storage_text_file(instance_id: str, area: StorageArea, file_path: str):
     """탐색기의 읽기 전용 미리 보기에 사용할 작은 UTF-8 텍스트를 반환합니다."""
-    target_path = safe_file_path(get_instance_path(instance_id), area, file_path)
+    target_path = safe_file_path(storage_root(get_instance_path(instance_id), area), ".", file_path)
     if not target_path.is_file() or not is_text_file(target_path):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="읽을 수 있는 텍스트 파일이 아닙니다.")
     if target_path.stat().st_size > MAX_TEXT_VIEW_BYTES:
@@ -595,7 +601,7 @@ async def read_storage_text_file(instance_id: str, area: StorageArea, file_path:
 @router.get("/{instance_id}/storage/{area}/{file_path:path}")
 async def download_storage_file(instance_id: str, area: StorageArea, file_path: str):
     """허용된 탐색기 폴더 안의 파일 하나를 다운로드합니다."""
-    target_path = safe_file_path(get_instance_path(instance_id), area, file_path)
+    target_path = safe_file_path(storage_root(get_instance_path(instance_id), area), ".", file_path)
     if not target_path.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="다운로드할 파일을 찾을 수 없습니다.")
     return FileResponse(target_path, filename=target_path.name)
@@ -613,7 +619,7 @@ async def upload_storage_files(
     root = storage_root(get_instance_path(instance_id), area)
     if not root.is_dir():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="서버가 먼저 이 폴더를 생성한 뒤 업로드할 수 있습니다.")
-    destination = safe_file_path(get_instance_path(instance_id), area, path)
+    destination = safe_file_path(storage_root(get_instance_path(instance_id), area), ".", path)
     if not destination.is_dir():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="업로드할 폴더를 찾을 수 없습니다.")
 
@@ -638,36 +644,21 @@ async def upload_storage_files(
 @stopped_operation
 async def upload_world_directory(instance_id: str, files: list[UploadFile] = File(...), path: str = ""):
     """브라우저에서 선택한 world 폴더 구조를 하위 경로까지 유지해 업로드합니다."""
-    root = storage_root(get_instance_path(instance_id), "world")
-    if not root.is_dir():
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="서버가 먼저 world 폴더를 생성한 뒤 업로드할 수 있습니다.")
-    destination = safe_file_path(get_instance_path(instance_id), "world", path)
-    if not destination.is_dir():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="업로드할 폴더를 찾을 수 없습니다.")
-
-    saved = []
     try:
-        for upload in files:
-            relative = PurePosixPath((upload.filename or "").replace("\\", "/"))
-            # Browser folder uploads include the selected root folder as the
-            # first component. Omit it so its contents go directly into world.
-            parts = relative.parts[1:]
-            if not parts or relative.is_absolute() or any(part in {"", ".", ".."} for part in parts):
-                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="올바른 월드 폴더 경로가 아닙니다.")
-            target = (destination.joinpath(*parts)).resolve()
-            try:
-                target.relative_to(destination.resolve())
-            except ValueError as error:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="허용되지 않는 업로드 경로입니다.") from error
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with target.open("wb") as output:
-                while chunk := await upload.read(1024 * 1024):
-                    output.write(chunk)
-            saved.append(str(target.relative_to(destination)).replace("\\", "/"))
+        if path:
+            raise HTTPException(422, "월드 최상위 폴더에서 업로드하세요.")
+        root = world_root(get_instance_path(instance_id))
+        if not root.is_dir():
+            raise HTTPException(409, "서버가 먼저 월드 폴더를 생성해야 합니다.")
+        worker = asyncio.create_task(asyncio.to_thread(stage_upload, root, files))
+        try:
+            return await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            await worker
+            raise
     finally:
         for upload in files:
             await upload.close()
-    return {"uploaded": saved}
 
 
 @router.delete("/{instance_id}/storage/{area}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_admin)])
@@ -690,7 +681,7 @@ async def clear_storage_directory(instance_id: str, area: StorageArea):
 @stopped_operation
 async def delete_storage_entry(instance_id: str, area: StorageArea, file_path: str):
     """허용된 탐색기 폴더 안에서만 선택한 파일 또는 폴더를 삭제합니다."""
-    target_path = safe_file_path(get_instance_path(instance_id), area, file_path)
+    target_path = safe_file_path(storage_root(get_instance_path(instance_id), area), ".", file_path)
     if not target_path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="삭제할 항목을 찾을 수 없습니다.")
     if target_path.is_dir():
@@ -709,21 +700,17 @@ async def get_extensions(instance_id: str):
 @router.get("/{instance_id}/world/download")
 @stopped_operation
 async def download_world(instance_id: str):
-    """world 폴더 전체를 포함한 ZIP 파일을 만들어 다운로드합니다."""
-    source = get_instance_path(instance_id) / "world"
-    if not source.is_dir():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="아직 생성된 world 폴더가 없습니다.")
+    """설정된 월드와 분리 저장된 차원을 함께 내보냅니다."""
+    sources = backup_sources(get_instance_path(instance_id))
     descriptor, filename = tempfile.mkstemp(prefix="marchitect-world-", suffix=".zip")
     os.close(descriptor)
     def build_archive():
         with zipfile.ZipFile(filename, "w", zipfile.ZIP_DEFLATED) as archive:
-            for file_path in source.rglob("*"):
-                if file_path.is_symlink():
-                    continue
-                if file_path.is_file():
-                    resolved = file_path.resolve()
-                    if resolved.is_relative_to(source.resolve()):
-                        archive.write(file_path, file_path.relative_to(source.parent))
+            for source in sources:
+                for file_path in source.rglob("*"):
+                    if not file_path.is_symlink() and file_path.is_file():
+                        if file_path.resolve().is_relative_to(source.resolve()):
+                            archive.write(file_path, file_path.relative_to(source.parent))
     try:
         worker = asyncio.create_task(asyncio.to_thread(build_archive))
         try:

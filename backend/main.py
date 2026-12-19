@@ -1,5 +1,7 @@
 """FastAPI application entry point and router registration."""
 import asyncio
+import os
+from modules import server_process
 from contextlib import suppress
 from fastapi import FastAPI, Request
 from modules.instance_rules import router as rules_router, scheduler
@@ -59,6 +61,7 @@ app.include_router(domain_settings_router)
 @app.on_event("startup")
 async def prepare_auth_database():
     """서버 시작 전에 접근 코드용 SQLite 데이터베이스를 준비합니다."""
+    server_process.SHUTTING_DOWN.clear()
     await initialize_auth_database()
     sync_domain_settings()
     sync_time_settings()
@@ -74,7 +77,12 @@ async def root():
 
 @app.on_event("shutdown")
 async def shutdown():
+    drain = os.getenv("MARCHITECT_DRAIN_ON_SHUTDOWN") == "1"
+    if drain:
+        server_process.SHUTTING_DOWN.set()
     app.state.scheduler.cancel()
     with suppress(asyncio.CancelledError):
         await app.state.scheduler
+    if drain:
+        await asyncio.to_thread(server_process.drain_servers)
     await shutdown_tasks()

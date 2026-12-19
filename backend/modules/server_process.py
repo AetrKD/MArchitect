@@ -1,4 +1,6 @@
 """Managed Minecraft processes with persistent logs and live console buffers."""
+import logging
+import threading
 import subprocess
 import os
 import time
@@ -8,8 +10,9 @@ from fastapi import HTTPException
 from pathlib import Path
 from functools import wraps
 
-from modules.instance_store import get_instance_path, read_instance, write_instance, write_run_script, instance_lock, MAINTENANCE
+from modules.instance_store import INSTANCE_DIR, get_instance_path, read_instance, write_instance, write_run_script, instance_lock, MAINTENANCE
 
+SHUTTING_DOWN = threading.Event()
 PROCESSES: dict[str, subprocess.Popen] = {}
 PROCESS_SAMPLES: dict[str, tuple[float, int]] = {}
 
@@ -88,6 +91,8 @@ def synchronize_status(instance_path: Path) -> dict:
 
 def start(instance_path: Path) -> dict:
     with instance_lock(instance_path):
+        if SHUTTING_DOWN.is_set():
+            raise HTTPException(503, "관리 서비스가 종료 중입니다.")
         if str(instance_path.resolve()) in MAINTENANCE:
             raise HTTPException(409, "파일 작업이 진행 중입니다.")
         instance = read_instance(instance_path)
@@ -222,3 +227,32 @@ def force_stop(instance_path: Path) -> dict:
         instance.pop("supervisor_pid", None)
         write_instance(instance_path, instance)
         return instance
+
+
+def drain_servers(timeout=90):
+    """Request graceful shutdown concurrently, then wait for Java and launchers."""
+    SHUTTING_DOWN.set()
+    logger = logging.getLogger(__name__)
+    pending = {p for p in INSTANCE_DIR.iterdir() if (p / "instance.json").is_file()}
+    requested = set()
+    deadline = time.monotonic() + timeout
+    while pending and time.monotonic() < deadline:
+        for path in list(pending):
+            try:
+                with instance_lock(path):
+                    instance = synchronize_status(path)
+                    if instance["status"] == "stopped":
+                        pending.remove(path)
+                    elif path not in requested and instance["status"] != "stopping":
+                        stop(path)
+                        requested.add(path)
+            except HTTPException:
+                # Startup can precede FIFO readiness. Retry until the deadline.
+                continue
+            except Exception:
+                logger.exception("Cannot check server %s during shutdown", path.name)
+                pending.remove(path)
+        if pending:
+            time.sleep(1)
+    if pending:
+        logger.warning("Shutdown timeout for %s", [p.name for p in pending])

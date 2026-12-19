@@ -1,3 +1,4 @@
+import { connectConsole } from "../lib/live.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import api, { apiFileUrl, apiWebSocketUrl } from "../lib/api.js";
 import InstanceRules from "../components/InstanceRules.jsx";
@@ -109,12 +110,32 @@ function InstanceDetail({ instance, isAdmin, language, onBack, onToggleServer, o
     loadDetailData();
   }, [loadDetailData, activeTab]);
 
+  const [connection, setConnection] = useState("connecting");
+  const [commandFailed, setCommandFailed] = useState(false);
+  const connectionLabel = {
+    connecting: isEnglish ? "Connecting…" : "연결 중…",
+    online: isEnglish ? "Connected" : "연결됨",
+    retrying: isEnglish ? "Reconnecting…" : "재연결 중…",
+    denied: isEnglish ? "Access denied. Sign in again." : "접근이 거부되었습니다. 다시 로그인하세요.",
+  }[connection];
+
   useEffect(() => {
-    // 서버 출력은 WebSocket으로 받고, 접속 중이 아닐 때도 백엔드가 로그 파일에 기록합니다.
-    const socket = new WebSocket(apiWebSocketUrl(`/instances/${instance.id}/console`));
-    consoleSocket.current = socket;
-    socket.onmessage = (event) => { const data = JSON.parse(event.data); if (data.type === "log") setConsoleLines((lines) => [...lines, data.line].slice(-1000)); };
-    return () => socket.close();
+    setConsoleLines([]);
+    setConsoleInput("");
+    setCommandFailed(false);
+    setConnection("connecting");
+    return connectConsole(() => {
+      const socket = new WebSocket(apiWebSocketUrl('/instances/' + instance.id + '/console'));
+      consoleSocket.current = socket;
+      return socket;
+    }, (state) => {
+      setConnection(state);
+      // The server replays its log snapshot on each connection.
+      if (state === "online") setConsoleLines([]);
+    }, (data) => {
+      if (data.type === "log") setConsoleLines((lines) => [...lines, data.line].slice(-1000));
+      if (data.type === "command") setCommandFailed(!data.accepted);
+    });
   }, [instance.id]);
 
   useEffect(() => {
@@ -214,7 +235,10 @@ function InstanceDetail({ instance, isAdmin, language, onBack, onToggleServer, o
       </section>
 
 
-      {activeTab === "overview" && <section className="management-section console-section"><h2>서버 콘솔</h2><pre ref={consoleOutput} className="server-console">{consoleLines.join("\n") || "서버 로그를 기다리는 중입니다."}</pre>{isAdmin && <form className="console-input" onSubmit={sendConsoleCommand}><input value={consoleInput} onChange={(event) => setConsoleInput(event.target.value)} placeholder="서버 명령어 입력" /><button className="create-button" type="submit">전송</button></form>}</section>}
+      {activeTab === "overview" && <section className="management-section console-section"><h2>서버 콘솔</h2>
+        <span role="status">{connectionLabel}</span>
+        {commandFailed && <p className="form-error" role="alert">{isEnglish ? "Command delivery failed. Check server status." : "명령 전송에 실패했습니다. 서버 상태를 확인하세요."}</p>}
+        <pre ref={consoleOutput} className="server-console">{consoleLines.join("\n") || "서버 로그를 기다리는 중입니다."}</pre>{isAdmin && <form className="console-input" onSubmit={sendConsoleCommand}><input value={consoleInput} onChange={(event) => setConsoleInput(event.target.value)} placeholder="서버 명령어 입력" /><button className="create-button" type="submit" disabled={connection !== "online"}>전송</button></form>}</section>}
 
       {!isAdmin && instance.start_restricted && <p className="form-error" role="status">{isEnglish ? "Regular users cannot start this server during the restricted hours." : "현재는 이용 제한 시간으로 일반 사용자는 서버를 시작할 수 없습니다."}</p>}
       {activeTab === "rules" && isAdmin && <InstanceRules instanceId={instance.id} language={language} onNotify={onNotify} />}
@@ -374,6 +398,13 @@ function FileBrowser({ instanceId, area, title, isAdmin, onConfirm, beforeUpload
     // 브라우저가 제공한 상대 경로를 이용해 선택한 world 폴더 구조를 그대로 업로드합니다.
     const files = [...(event.target.files ?? [])];
     if (!files.length) return;
+    event.target.value = "";
+    if (!await onConfirm({
+      title: "월드 폴더 업로드", titleEn: "Upload world folder",
+      message: "같은 이름의 파일을 덮어쓰고 나머지는 유지합니다. 기존 월드를 서버에 별도로 보관하므로 디스크 여유 공간이 필요합니다.",
+      messageEn: "Matching files will be overwritten and other files kept. A copy of the old world will remain on disk. Make sure there is enough space.",
+      confirmLabel: "업로드", confirmLabelEn: "Upload",
+    })) return;
     const formData = new FormData();
     // Browser folder uploads provide this relative path for every child file.
     files.forEach((file) => formData.append("files", file, file.webkitRelativePath || file.name));

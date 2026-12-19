@@ -1,3 +1,4 @@
+import { pollVisible } from "./lib/live.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import api, { setAuthToken } from "./lib/api.js";
 import AdminRuntime from "./pages/AdminRuntime.jsx";
@@ -97,18 +98,18 @@ function App() {
       setInstances([]);
       return undefined;
     }
-    async function loadInstances() {
+    async function loadInstances(signal) {
       // 목록과 상태를 최신 서버 응답으로 교체합니다.
       try {
-        const response = await api.get("/instances");
+        const response = await api.get("/instances", { signal });
+        if (signal.aborted) return;
         setInstances(response.data);
       } catch (error) {
+        if (signal.aborted) return;
         console.error("게임 서버 목록을 불러오지 못했습니다.", error);
       }
     }
-    loadInstances();
-    const intervalId = window.setInterval(loadInstances, 2000);
-    return () => window.clearInterval(intervalId);
+    return pollVisible(loadInstances);
   }, [role]);
 
   useEffect(() => {
@@ -117,10 +118,11 @@ function App() {
       setTasks([]);
       return undefined;
     }
-    async function loadTasks() {
+    async function loadTasks(signal) {
       // 새 작업, 완료, 실패, 진행 구간 변화를 확인합니다.
       try {
-        const response = await api.get("/tasks");
+        const response = await api.get("/tasks", { signal });
+        if (signal.aborted) return;
         setTasks(response.data);
         const nextStates = new Map();
         response.data.forEach((task) => {
@@ -132,12 +134,11 @@ function App() {
         });
         taskStates.current = nextStates;
       } catch (error) {
+        if (signal.aborted) return;
         console.error("작업 상태를 불러오지 못했습니다.", error);
       }
     }
-    loadTasks();
-    const intervalId = window.setInterval(loadTasks, 2000);
-    return () => window.clearInterval(intervalId);
+    return pollVisible(loadTasks);
   }, [role, notify, language]);
 
   function navigate(nextPath) {
