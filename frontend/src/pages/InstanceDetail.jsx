@@ -230,7 +230,7 @@ function InstanceDetail({ instance, isAdmin, language, onBack, onToggleServer, o
             <h1>{instance.name}</h1>
             <p>{instance.jar_filename}</p>
           </div>
-          <div className="header-actions"><button className={isRunning ? "stop-button" : "start-button"} type="button" title={!isAdmin && instance.start_restricted && !isRunning ? (isEnglish ? "Starts are restricted at this time" : "현재는 서버 시작 제한 시간입니다") : undefined} disabled={instance.status === "starting" || instance.status === "stopping" || (!isAdmin && instance.start_restricted && !isRunning)} onClick={changeServerState}>{instance.status === "starting" ? "서버 시작 중..." : instance.status === "stopping" ? "서버 종료 중..." : isRunning ? "서버 정지" : "서버 시작"}</button>{isAdmin && (isRunning || instance.status === "starting" || instance.status === "stopping") && <button className="delete-button force-stop-button" type="button" onClick={forceStopServer}>강제 종료</button>}</div>
+          <div className="header-actions"><button className={isRunning ? "stop-button" : "start-button"} type="button" title={instance.start_restricted && !isRunning ? (isEnglish ? "Starts are restricted at this time" : "현재는 서버 시작 제한 시간입니다") : undefined} disabled={instance.status === "starting" || instance.status === "stopping" || (instance.start_restricted && !isRunning)} onClick={changeServerState}>{instance.status === "starting" ? "서버 시작 중..." : instance.status === "stopping" ? "서버 종료 중..." : isRunning ? "서버 정지" : "서버 시작"}</button>{isAdmin && (isRunning || instance.status === "starting" || instance.status === "stopping") && <button className="delete-button force-stop-button" type="button" onClick={forceStopServer}>강제 종료</button>}</div>
         </div>
       </section>
 
@@ -240,8 +240,8 @@ function InstanceDetail({ instance, isAdmin, language, onBack, onToggleServer, o
         <div className="console-log">{commandFailed && <p className="form-error" role="alert">{isEnglish ? "Command delivery failed. Check server status." : "명령 전송에 실패했습니다. 서버 상태를 확인하세요."}</p>}
         <pre ref={consoleOutput} className="server-console">{consoleLines.join("\n") || "서버 로그를 기다리는 중입니다."}</pre></div>{isAdmin && <form className="console-input" onSubmit={sendConsoleCommand}><input value={consoleInput} onChange={(event) => setConsoleInput(event.target.value)} placeholder="서버 명령어 입력" /><button className="create-button" type="submit" disabled={connection !== "online"}>전송</button></form>}</section>}
 
-      {!isAdmin && instance.start_restricted && <p className="form-error" role="status">{isEnglish ? "Regular users cannot start this server during the restricted hours." : "현재는 이용 제한 시간으로 일반 사용자는 서버를 시작할 수 없습니다."}</p>}
-      {activeTab === "rules" && isAdmin && <InstanceRules instanceId={instance.id} language={language} onNotify={onNotify} />}
+      {instance.start_restricted && <p className="form-error" role="status">{isEnglish ? "Outside allowed hours. Change access hours to start this server." : "현재는 접속 가능 시간이 아닙니다."}</p>}
+      {activeTab === "rules" && isAdmin && <InstanceRules key={instance.id} instanceId={instance.id} language={language} />}
 
       {activeTab === "settings" && (<>
         <section className="management-section">
@@ -273,7 +273,7 @@ function InstanceDetail({ instance, isAdmin, language, onBack, onToggleServer, o
       {["mods", "plugins", "config"].includes(activeTab) && <FileBrowser instanceId={instance.id} area={activeTab} title={activeTab === "mods" ? isEnglish ? "Mods" : "모드" : activeTab === "plugins" ? isEnglish ? "Plugins" : "플러그인" : "설정 파일"} isAdmin={isAdmin} onConfirm={onConfirm} clearable />}
 
       {isAdmin && <nav className="detail-nav" aria-label="게임 서버 상세 메뉴">
-        {[...NAV_ITEMS, ...(extensions.mods.exists ? [["mods", "모드"]] : []), ...(extensions.plugins.exists ? [["plugins", "플러그인"]] : []), ...(extensions.config.exists ? [["config", "설정 파일"]] : []), ["rules", "규칙"]].map(([id, label]) => <button className={activeTab === id ? "active" : ""} type="button" key={id} onClick={() => setActiveTab(id)}>{label}</button>)}
+        {[NAV_ITEMS[0], ["rules", isEnglish ? "Access hours" : "접속 시간"], ...NAV_ITEMS.slice(1), ...(extensions.mods.exists ? [["mods", "모드"]] : []), ...(extensions.plugins.exists ? [["plugins", "플러그인"]] : []), ...(extensions.config.exists ? [["config", "설정 파일"]] : [])].map(([id, label]) => <button className={activeTab === id ? "active" : ""} type="button" key={id} onClick={() => setActiveTab(id)}>{label}</button>)}
       </nav>}
     </main>
   );

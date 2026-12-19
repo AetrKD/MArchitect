@@ -1,3 +1,4 @@
+import WakeTarget from "../components/WakeTarget.jsx";
 import { useState } from "react";
 import { Plus, Search, SlidersHorizontal, Server } from "lucide-react";
 import InstanceCard from "../components/InstanceCard.jsx";
@@ -28,6 +29,7 @@ function InstanceList({ instances, isAdmin, language, onCreate, onSelect, onTogg
       {isAdmin && <button className="create-button" onClick={onCreate}><Plus size={18}/>{en ? "Create server" : "서버 만들기"}</button>}
     </header>
     {showDashboard && <ServerDashboard instances={instances} language={language}/>}
+    {isAdmin && !showDashboard && <WakeTarget instances={instances} en={en}/>}
     <section className="fleet">
       <div className="fleet-heading">
         <h2>{en ? "Game servers" : "게임 서버"} <small>{matching.length}</small></h2>

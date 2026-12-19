@@ -30,7 +30,7 @@ class RuleTests(unittest.TestCase):
 
     def config(self, **overrides):
         rule = {"kind": "restriction", "days": [0], "time": "22:00", "end_time": "06:00", **overrides}
-        return rules.Rules(rules=[rule])
+        return rules.migrate([rule])
 
     def test_overnight_and_boundary(self):
         config = self.config()
@@ -74,23 +74,15 @@ class RuleTests(unittest.TestCase):
     def test_invalid_rules(self):
         for changes in [{"days": []}, {"days": [7]}, {"days": [1, 1]}, {"time": "24:00"}, {"end_time": "22:00"}, {"end_time": None}]:
             with self.assertRaises(ValidationError):
-                self.config(**changes)
+                rules.Rules(windows=[{"days": [0], "time": "22:00", "end_time": "06:00", **changes}])
         with self.assertRaises(ValidationError):
             rules.Rules(timezone="unknown/zone")
 
-    def test_scheduler_deduplicates_persistently_and_stop_wins(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            path = root / "server"; path.mkdir()
-            store.write_instance(path, {"id": "server", "status": "stopped"})
-            config = rules.Rules(rules=[{"kind": kind, "days": [0], "time": "09:00"} for kind in ["start", "stop"]])
-            store.atomic_json(path / "rules.json", config.model_dump())
-            now = datetime.fromisoformat("2026-11-02T09:00:00+09:00")
-            with patch.object(rules, "INSTANCE_DIR", root), patch.object(process, "start") as start, patch.object(process, "stop") as stop:
-                rules.run_pending(now); rules.run_pending(now)
-                start.assert_not_called(); stop.assert_called_once()
-                rules.run_pending(datetime.fromisoformat("2026-11-09T09:00:00+09:00"))
-                self.assertEqual(stop.call_count, 2)
+    def test_scheduled_actions_removed(self):
+        legacy = [{"kind": kind, "days": [0], "time": "09:00"} for kind in ["start", "stop"]]
+        self.assertEqual(rules.migrate(legacy), rules.Rules())
+        with self.assertRaises(ValidationError):
+            rules.Rules(rules=legacy)
 
     def test_rules_api_permissions_and_manual_start(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -98,6 +90,8 @@ class RuleTests(unittest.TestCase):
             store.write_instance(path, {"id": path.name, "status": "stopped"})
             app = FastAPI(); app.include_router(rules.router); app.include_router(instances.router)
             with patch.object(rules, "get_instance_path", return_value=path), patch.object(instances, "get_instance_path", return_value=path), patch.dict(auth.SESSIONS, {"a": session("admin"), "u": session("user")}), TestClient(app) as client:
+                target = "/instances/automation/wake-target"
+                self.assertEqual(client.put(target, json={"instance_id": None}, headers={"X-MArchitect-Token": "u"}).status_code, 403)
                 config = self.config(days=list(range(7)), time="00:00", end_time="23:59").model_dump()
                 url = "/instances/server/rules"
                 self.assertEqual(client.put(url, json=config, headers={"X-MArchitect-Token": "u"}).status_code, 403)
@@ -109,8 +103,8 @@ class RuleTests(unittest.TestCase):
                 self.assertEqual(rules.local_time(rules.load_rules(path), datetime.fromisoformat("2026-11-02T00:00:00+00:00")).hour, 9)
                 with patch.object(rules, "is_start_restricted", return_value=True), patch.object(instances, "start_process", return_value={"status": "starting"}) as start:
                     self.assertEqual(client.post("/instances/server/start", headers={"X-MArchitect-Token": "u"}).status_code, 403)
-                    self.assertEqual(client.post("/instances/server/start", headers={"X-MArchitect-Token": "a"}).status_code, 200)
-                    start.assert_called_once()
+                    self.assertEqual(client.post("/instances/server/start", headers={"X-MArchitect-Token": "a"}).status_code, 403)
+                    start.assert_not_called()
 
 
 class StorageTests(unittest.TestCase):

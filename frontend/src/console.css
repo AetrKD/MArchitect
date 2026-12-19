@@ -176,3 +176,39 @@ h2 {font-size:18px;letter-spacing:-.025em}
   .server-row>button:last-child {padding:9px 6px;min-width:62px}
   .tools label {padding:0 6px}
 }
+
+.wake-picker,.access-heading,.access-time,.access-days,.wake-picker h2,.access-form .cancel-button {
+  display:flex; align-items:center; gap:10px;
+}
+.wake-picker,.access-heading {justify-content:space-between}
+.wake-picker {padding:20px;border:1px solid var(--border);background:var(--surface);border-radius:var(--radius);margin-bottom:28px}
+.wake-picker h2 svg,.wake-picker small {color:var(--accent)}
+.wake-picker select {width:min(36%,300px)}
+.wake-picker p,.access-form p:not(.form-error) {font-size:14px;color:var(--muted);line-height:1.65;margin:0}
+.wake-picker p {margin:6px 0}
+.access-form fieldset {display:grid;gap:16px;margin:0;padding:0;border:none;min-width:0}
+.access-form .management-section {margin:0;min-width:0;grid-template-columns:minmax(0,1fr)}
+.access-form .access-note {color:var(--accent)!important}
+.access-form button {justify-self:start}
+.access-switch,.access-days button {background:var(--input);color:var(--muted);border:1px solid var(--border);font-weight:600;padding:9px}
+.access-switch {width:76px;display:flex;align-items:center;justify-content:space-between;font-size:12px;border-radius:24px}
+.access-switch::before {content:"";width:16px;height:16px;border-radius:50%;background:currentColor}
+.access-switch[aria-checked=true] {flex-direction:row-reverse}
+.access-switch[aria-checked=true],.access-days button[aria-pressed=true] {background:var(--primary);color:white}
+.access-window {display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;padding:14px;background:var(--surface-raised);border-radius:12px}
+.access-days {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.access-days button {width:100%;padding:10px 7px;font-size:13px}
+.access-time {min-width:0;gap:6px}
+.access-time input {padding:9px 4px;min-width:0}
+.access-time button {padding:10px}
+.access-form input[type=number] {max-width:105px;margin-left:8px}
+.access-form .create-button {justify-self:end}
+@media(max-width:760px){
+  .wake-picker {align-items:stretch;flex-direction:column}
+  .wake-picker select,.access-days,.access-time {width:100%}
+  .access-window {padding:8px}
+  .access-days button {font-size:12px;padding:10px 0}
+  .access-time input {font-size:12px}
+}
+.access-form {margin-top:18px}
+.access-actions {display:flex;align-items:center;justify-content:flex-end;gap:14px;color:var(--mint)}

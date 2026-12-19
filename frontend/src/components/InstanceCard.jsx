@@ -14,12 +14,12 @@ function Block({ id }) {
   </svg>;
 }
 
-export default function InstanceCard({ instance, language, isAdmin, onSelect, onToggleServer }) {
+export default function InstanceCard({ instance, language, onSelect, onToggleServer }) {
   const [pending, setPending] = useState(false);
   const { common, status, instances } = getMessages(language);
   const running = instance.status === "running";
   const busy = pending || ["starting", "stopping"].includes(instance.status);
-  const restricted = !isAdmin && instance.start_restricted && !running;
+  const restricted = instance.start_restricted && !running;
   const label = status[instance.status] ?? status.stopped;
   const action = restricted ? (language === "en" ? "Restricted" : "이용 제한") : running ? common.stop : common.start;
   const usage = instance.resource_metrics;

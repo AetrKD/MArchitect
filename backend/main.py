@@ -4,7 +4,8 @@ import os
 from modules import server_process
 from contextlib import suppress
 from fastapi import FastAPI, Request
-from modules.instance_rules import router as rules_router, scheduler
+from modules.instance_rules import router as rules_router
+from modules.automation import manager
 from modules.time_settings import router as time_router, sync_time_settings
 from modules.task_store import restore_tasks, shutdown_tasks
 from fastapi.responses import JSONResponse
@@ -66,7 +67,7 @@ async def prepare_auth_database():
     sync_domain_settings()
     sync_time_settings()
     restore_tasks()
-    app.state.scheduler = asyncio.create_task(scheduler())
+    app.state.scheduler = asyncio.create_task(manager.run())
 
 
 @app.get("/")
