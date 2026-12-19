@@ -1,6 +1,7 @@
 """Exercise deployment failure paths without contacting Docker or a real server."""
 import json
 import os
+import shutil
 import sqlite3
 from pathlib import Path
 import subprocess
@@ -136,8 +137,7 @@ class DeploymentTests(unittest.TestCase):
 
     def test_already_healthy_release_does_not_restart_live_games(self):
         folder = self.root / "releases" / CURRENT
-        folder.mkdir(parents=True)
-        (folder / "docker-compose.deploy.yml").write_text("services: {}\n")
+        shutil.copytree(self.root / "source", folder)
         (self.root / ".current-release").write_text(CURRENT + "\n")
         result = self.run_deploy(LIVE_GAME="1", EXISTING="1")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
