@@ -457,6 +457,9 @@ async def delete_instance(instance_id: str):
             detail="실행 중인 인스턴스는 정지한 후 삭제해 주세요.",
         )
     shutil.rmtree(instance_path)
+    from modules import instance_rules
+    if instance_rules.selected() == instance_id:
+        await instance_rules.put_target(instance_rules.WakeTarget(instance_id=None))
 
 
 @router.get("/{instance_id}/runtime")
@@ -729,10 +732,13 @@ async def download_world(instance_id: str):
 @router.post("/{instance_id}/start")
 async def start_instance(instance_id: str, role: str = Depends(require_authenticated)):
     from modules.instance_rules import is_start_restricted
-    if role == "user" and is_start_restricted(get_instance_path(instance_id)):
-        raise HTTPException(403, "현재는 일반 사용자 서버 시작 제한 시간입니다.")
-    """인스턴스 전용 폴더에서 생성된 run.sh를 실행합니다."""
-    return start_process(get_instance_path(instance_id))
+    from modules.automation import manager
+    path = get_instance_path(instance_id)
+    async with manager.lock:
+        if is_start_restricted(path):
+            raise HTTPException(403, "현재는 접속 가능 시간이 아닙니다.")
+        manager.before_start(path)
+        return start_process(path)
 
 
 @router.post("/{instance_id}/stop")

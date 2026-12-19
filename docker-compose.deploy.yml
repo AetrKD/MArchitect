@@ -12,6 +12,7 @@ services:
       - ${MARCHITECT_DATA_DIR:?An absolute data directory is required}:/data
       - ${MARCHITECT_JAVA_DIR:?An absolute Java directory is required}:/java
     environment:
+      MARCHITECT_MINECRAFT_PORT_RANGE: "${MARCHITECT_MINECRAFT_PORT_RANGE:-25565-25665}"
       MARCHITECT_DRAIN_ON_SHUTDOWN: "1"
       TZ: ${MARCHITECT_TIMEZONE:-}
       MARCHITECT_INITIAL_ADMIN_CODE: ${MARCHITECT_INITIAL_ADMIN_CODE:?Set a private administrator code in the server .env}
