@@ -350,3 +350,6 @@ input:not([type=range],[type=file]),select,.create-button,.cancel-button,.start-
 .listing-tools,.listing-tools button {display:flex;align-items:center;gap:8px}
 .listing-tools {flex-wrap:wrap;gap:10px}
 .listing-editor textarea {min-height:76px}
+
+.remember-device {display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px;cursor:pointer;margin:-8px 0 8px}
+.login-card .remember-device input[type=checkbox] {width:18px;height:18px;min-height:0;flex:none;margin:0;accent-color:var(--primary)}

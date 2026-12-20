@@ -21,19 +21,13 @@ PENDING = {}
 class Callback(BaseModel):
     code: str = Field(min_length=1, max_length=1024)
     state: str = Field(min_length=32, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
-    proof: str = Field(min_length=32, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class Member(BaseModel):
     id: str = Field(pattern=DISCORD_ID)
 
 
-def valid_origin(request):
-    origin = request.headers.get("origin", "")
-    return bool(auth.DISCORD and auth.DISCORD["redirect_uri"] == origin + "/discord/callback")
-
-
-def begin(settings):
+def begin(settings, response, remember):
     now = time.monotonic()
     for key, item in list(PENDING.items()):
         if item["until"] <= now:
@@ -44,19 +38,20 @@ def begin(settings):
     proof = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-    PENDING[state] = {"settings": settings, "until": now + 300, "proof": proof,
+    PENDING[state] = {"settings": settings, "until": now + 300, "proof": proof, "remember": remember,
                       "verifier": verifier}
     params = {"client_id": settings["client_id"], "redirect_uri": settings["redirect_uri"],
               "response_type": "code", "scope": "identify", "state": state,
               "code_challenge_method": "S256", "code_challenge": challenge}
-    return {"url": "https://discord.com/oauth2/authorize?" + urlencode(params), "proof": proof, "state": state}
+    auth.cookie(response, "flow-" + state, proof, 300)
+    response.headers["Cache-Control"] = "no-store"
+    return {"url": "https://discord.com/oauth2/authorize?" + urlencode(params)}
 
 
 @router.post("/discord/start")
-async def start(request: Request):
-    if not valid_origin(request):
-        raise HTTPException(400, "Discord에 등록한 주소에서 로그인하세요.")
-    return begin(auth.DISCORD)
+async def start(request: Request, response: Response, remember: bool = True):
+    auth.check_origin(request)
+    return begin(auth.DISCORD, response, remember)
 
 
 async def identity(settings, verifier, code):
@@ -79,29 +74,21 @@ async def identity(settings, verifier, code):
 @router.post("/discord/finish")
 async def finish(data: Callback, request: Request, response: Response):
     response.headers["Cache-Control"] = "no-store"
+    auth.check_origin(request)
     flow = PENDING.get(data.state)
+    name = "flow-" + data.state
+    proof = request.cookies.get(auth.cookie_name(name), "")
+    if not proof:
+        raise HTTPException(409, "인증을 시작한 브라우저에서 다시 시도하세요.")
     if (not flow or flow["until"] <= time.monotonic()
-            or not secrets.compare_digest(flow["proof"], data.proof)
-            or flow["settings"] != auth.DISCORD or not valid_origin(request)):
+            or not secrets.compare_digest(flow["proof"].encode(), proof.encode())
+            or flow["settings"] != auth.DISCORD):
         raise HTTPException(400, "연결 요청이 만료되었거나 유효하지 않습니다.")
     del PENDING[data.state]
+    auth.cookie(response, name, "", 0)
     settings = flow["settings"]
     user_id = await identity(settings, flow["verifier"], data.code)
-    async with auth.AUTH_LOCK:
-        admin = user_id == settings["admin_id"]
-        if not admin:
-            async with aiosqlite.connect(auth.AUTH_DATABASE) as db:
-                if not await auth.fetch_one(db, "SELECT 1 FROM discord_users WHERE id=?", (user_id,)):
-                    raise HTTPException(403, "등록되지 않은 Discord 계정입니다.")
-        now = time.monotonic()
-        for key, session in list(auth.SESSIONS.items()):
-            if session["expires"] <= now:
-                auth.SESSIONS.pop(key, None)
-        token = secrets.token_urlsafe(32)
-        role = "admin" if admin else "user"
-        auth.SESSIONS[token] = {"role": role, "discord_id": user_id,
-                                "expires": now + auth.SESSION_SECONDS}
-        return {"role": role, "token": token}
+    return await auth.sign_in(request, response, user_id, flow["remember"])
 
 
 @router.get("/discord/users", dependencies=[Depends(auth.require_admin)])
@@ -129,6 +116,8 @@ async def remove_member(user_id: str):
         raise HTTPException(422, "Discord 사용자 ID를 확인하세요.")
     async with aiosqlite.connect(auth.AUTH_DATABASE) as db:
         await db.execute("DELETE FROM discord_users WHERE id=?", (user_id,))
+        if user_id != auth.DISCORD["admin_id"]:
+            await db.execute("DELETE FROM browser_sessions WHERE discord_id=?", (user_id,))
         await db.commit()
     for token, record in list(auth.SESSIONS.items()):
         if record.get("discord_id") == user_id and record["role"] == "user":

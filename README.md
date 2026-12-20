@@ -42,7 +42,7 @@ Docker와 Docker Compose가 설치되어 있어야 합니다. Windows에서는 D
    docker compose -f docker-compose.production.yml up -d --build
    ```
 
-4. 등록한 주소에서 **Discord로 로그인**을 누르고 같은 탭에서 5분 안에 인증하세요.
+4. 등록한 주소에서 **Discord로 로그인**을 누르고 같은 브라우저에서 5분 안에 인증하세요.
 
 ### 처음 로그인한 뒤
 
@@ -170,7 +170,7 @@ Install Docker and Docker Compose first. On Windows, keep Docker Desktop running
    docker compose -f docker-compose.production.yml up -d --build
    ```
 
-4. Open the registered origin and sign in with Discord in the same tab within five minutes.
+4. Open the registered origin and sign in with Discord in the same browser within five minutes.
 
 ### After signing in
 
@@ -257,7 +257,9 @@ Use `docker compose up -d --build` for development. Sign in from the registered 
 
 월드 ZIP은 디스크의 임시 파일로 만들고 전송 후 정리합니다. 일관된 백업과 파일 교체를 위해 월드 다운로드·파일 업로드·삭제·인스턴스 삭제는 서버가 정지된 상태에서 수행하며, 진행 중에는 서버 시작을 막습니다. 이전 로그는 최근 20회까지 보존합니다.
 
-Discord 세션은 12시간 후 만료됩니다. 로그아웃하거나 허용 목록에서 사용자를 삭제하면 해당 세션이 종료됩니다.
+기본적으로 같은 브라우저에서 30일간 로그인 상태를 유지합니다. 공용 기기에서는 로그인 유지 옵션을 끄세요. 이 경우 브라우저 세션 쿠키를 사용하며 최대 12시간 후 만료됩니다. 로그아웃하면 해당 브라우저의 세션이 종료됩니다. 허용 목록에서 삭제하면 해당 사용자의 모든 기기에서 로그인이 해제됩니다.
+
+모바일에서는 휴대폰 기본 브라우저에서 시작하세요. Discord 승인 후 같은 브라우저의 새 탭으로 돌아와도 인증할 수 있습니다. 다른 브라우저나 앱 내 웹뷰, 시크릿 창은 쿠키를 공유하지 않습니다. 역방향 프록시는 /api/auth/ 경로의 쿠키와 Origin 헤더를 보존해야 합니다.
 
 다운로드 작업 기록은 data/tasks.json에 보존합니다. 백엔드 재시작으로 중단된 작업은 실패로 표시하고, 앱이 만든 미완료 설치 폴더만 정리합니다. 중단된 작업은 자동 재개하지 않으므로 화면에서 다시 요청하세요.
 

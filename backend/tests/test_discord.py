@@ -38,32 +38,43 @@ class DiscordTests(unittest.TestCase):
         app = FastAPI()
         app.include_router(auth.router)
         app.include_router(discord.router)
-        self.client = self.enterContext(TestClient(app, headers={"Origin": SITE}))
+        self.app = FastAPI()
+        self.app.mount("/api", app)
+        self.client = self.new_browser()
         self.identity = self.enterContext(patch.object(discord, "identity", return_value=ADMIN))
 
-    def begin(self):
-        response = self.client.post("/auth/discord/start")
+    def new_browser(self):
+        return self.enterContext(TestClient(self.app, base_url=SITE + "/api/", headers={"Origin": SITE}))
+
+    def begin(self, remember=True):
+        response = self.client.post("/auth/discord/start", params={"remember": remember})
         self.assertEqual(response.status_code, 200, response.text)
         data = response.json()
         params = parse_qs(urlsplit(data["url"]).query)
         self.assertEqual(params["scope"], ["identify"])
         self.assertEqual(params["redirect_uri"], [SITE + "/discord/callback"])
-        verifier = discord.PENDING[data["state"]]["verifier"]
+        self.assertEqual(set(data), {"url"})
+        state = params["state"][0]
+        verifier = discord.PENDING[state]["verifier"]
         digest = hashlib.sha256(verifier.encode()).digest()
         self.assertEqual(params["code_challenge"], [base64.urlsafe_b64encode(digest).rstrip(b"=").decode()])
-        self.assertNotIn(data["proof"], data["url"])
-        return {"code": "mock", "state": data["state"], "proof": data["proof"]}
+        self.assertNotIn(discord.PENDING[state]["proof"], data["url"])
+        self.assertIn("HttpOnly", response.headers["set-cookie"])
+        return {"code": "mock", "state": state}
 
     def finish(self, data):
         return self.client.post("/auth/discord/finish", json=data)
 
     def test_activation_and_persistence(self):
         data = self.begin()
-        self.assertEqual(self.finish({**data, "proof": "a"*43}).status_code, 400)
+        stranger = self.new_browser()
+        self.assertEqual(stranger.post("/auth/discord/finish", json=data).status_code, 409)
+        stranger.cookies.set(auth.cookie_name("flow-" + data["state"]), "a"*43)
+        self.assertEqual(stranger.post("/auth/discord/finish", json=data).status_code, 400)
         self.identity.assert_not_called()
         result = self.finish(data)
         self.assertEqual(result.json()["role"], "admin")
-        self.assertEqual(self.finish(data).status_code, 400)
+        self.assertIn(self.finish(data).status_code, (400, 409))
         self.assertEqual(len(auth.SESSIONS), 1)
         token = result.json()["token"]
         self.client.post("/auth/logout", headers={"X-MArchitect-Token": token})
@@ -71,6 +82,57 @@ class DiscordTests(unittest.TestCase):
         token = self.finish(self.begin()).json()["token"]
         auth.SESSIONS[token]["expires"] = 0
         self.assertIsNone(auth.session_role(token))
+
+    def test_new_tab_and_restart(self):
+        data = self.begin()
+        tab = self.new_browser()
+        tab.cookies.update(self.client.cookies)
+        result = tab.post("/auth/discord/finish", json=data)
+        self.assertEqual(result.status_code, 200, result.text)
+        cookie = result.headers["set-cookie"]
+        for option in ("HttpOnly", "Secure", "SameSite=lax", "Max-Age=2592000", "Path=/api/auth/"):
+            self.assertIn(option, cookie)
+        self.assertEqual(self.finish(data).status_code, 400)
+        secret = tab.cookies.get(auth.cookie_name("browser"))
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT digest FROM browser_sessions").fetchone()[0], auth.digest(secret))
+        auth.SESSIONS.clear()
+        asyncio.run(auth.initialize_auth_database())
+        self.assertEqual(tab.post("/auth/session", headers={"Origin":"https://other.example.org"}).status_code, 403)
+        session = tab.post("/auth/session").json()
+        self.assertEqual(session["role"], "admin")
+        self.assertNotEqual(session["token"], secret)
+        self.assertEqual(tab.post("/auth/session").json(), session)
+        self.client.cookies.update(tab.cookies)
+        self.assertEqual(tab.post("/auth/logout").status_code, 200)
+        self.assertIsNone(auth.session_role(session["token"]))
+        self.assertIsNone(self.client.post("/auth/session").json())
+
+    def test_independent_flows_and_devices(self):
+        a, b = self.begin(), self.begin()
+        first = self.finish(a).json()
+        second = self.finish(b).json()
+        self.assertIsNone(auth.session_role(first["token"]))
+        phone = self.client
+        self.client = self.new_browser()
+        desktop = self.finish(self.begin()).json()
+        self.assertEqual(phone.post("/auth/session").json(), second)
+        self.assertEqual(phone.post("/auth/logout", headers={"Origin": "https://other.example.org"}).status_code, 403)
+        self.assertEqual(phone.post("/auth/session").json(), second)
+        phone.post("/auth/logout")
+        self.assertIsNone(auth.session_role(second["token"]))
+        self.assertEqual(self.client.post("/auth/session").json(), desktop)
+
+    def test_browser_session_expiry_and_opt_out(self):
+        result = self.finish(self.begin(False))
+        cookie = next(c for c in result.headers.get_list("set-cookie") if auth.cookie_name("browser") in c)
+        self.assertNotIn("Max-Age", cookie)
+        self.assertIsNone(self.new_browser().post("/auth/session").json())
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("UPDATE browser_sessions SET expires=0")
+            db.commit()
+        self.assertIsNone(self.client.post("/auth/session").json())
+        self.assertIsNone(auth.session_role(result.json()["token"]))
 
     def test_upgrade_preserves_discord_only(self):
         with closing(sqlite3.connect(self.db)) as db:
@@ -87,12 +149,13 @@ class DiscordTests(unittest.TestCase):
             self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name='user_codes'").fetchone())
             self.assertEqual(db.execute("SELECT id FROM discord_users").fetchone(), (USER,))
         routes = self.client.get("/openapi.json").json()["paths"]
-        self.assertEqual(set(routes), {"/auth/logout", "/auth/discord/start", "/auth/discord/finish",
+        self.assertEqual(set(routes), {"/auth/logout", "/auth/session", "/auth/discord/start", "/auth/discord/finish",
                                        "/auth/discord/users", "/auth/discord/users/{user_id}"})
 
     def test_allowlist_and_revoke(self):
         admin = {"X-MArchitect-Token": self.finish(self.begin()).json()["token"]}
         endpoint = "/auth/discord/users"
+        self.client = self.new_browser()
         self.identity.return_value = USER
         self.assertEqual(self.finish(self.begin()).status_code, 403)
         self.assertEqual(self.client.post(endpoint, json={"id":USER}, headers=admin).status_code, 200)
@@ -101,11 +164,14 @@ class DiscordTests(unittest.TestCase):
         self.assertEqual(self.client.get(endpoint, headers={"X-MArchitect-Token":session["token"]}).status_code, 403)
         self.client.delete(endpoint + "/" + USER, headers=admin)
         self.assertIsNone(auth.session_role(session["token"]))
+        self.assertIsNone(self.client.post("/auth/session").json())
         self.assertEqual(self.finish(self.begin()).status_code, 403)
+        self.client.post(endpoint, json={"id":USER}, headers=admin)
+        self.assertIsNone(self.client.post("/auth/session").json())
 
     def test_origin_and_required_settings(self):
         for origin in ("http://public.example.org", "https://other.example.org"):
-            self.assertEqual(self.client.post("/auth/discord/start", headers={"Origin": origin}).status_code, 400)
+            self.assertEqual(self.client.post("/auth/discord/start", headers={"Origin": origin}).status_code, 403)
         for invalid in ({"MARCHITECT_DISCORD_ADMIN_ID": ""}, {"MARCHITECT_PUBLIC_ORIGIN": "http://public.example.org"}):
             with self.assertRaises(ValueError):
                 auth.discord_settings(None, {**os.environ, **invalid})
