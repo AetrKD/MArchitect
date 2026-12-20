@@ -1,4 +1,4 @@
-import { callback } from "./lib/discord.js";
+import { initialSession, isCallback, restore } from "./lib/discord.js";
 import DiscordUsers from "./pages/DiscordUsers.jsx";
 import { pollVisible } from "./lib/live.js";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -25,7 +25,7 @@ function App() {
   const [dismissedTaskIds, setDismissedTaskIds] = useState(() => new Set());
   const [toasts, setToasts] = useState([]);
   const [confirmation, setConfirmation] = useState(null);
-  const [checking, setChecking] = useState(Boolean(callback));
+  const [checking, setChecking] = useState(true);
   const [authError, setAuthError] = useState(false);
   const [role, setRole] = useState(null);
   const [path, setPath] = useState(window.location.pathname);
@@ -157,32 +157,58 @@ function App() {
   }
 
   useEffect(() => {
-    if (!callback) return;
     let active = true;
-    callback.then((session) => {
+    initialSession.then((session) => {
       if (!active) return;
       setChecking(false);
-      if (!session) {
-        setAuthError(true);
-        return;
+      if (session?.error) {
+        setAuthError(session.error);
+      } else if (session?.token) {
+        setAuthToken(session.token);
+        setRole(session.role);
+        if (isCallback || location.pathname === "/") navigate("/dashboard");
       }
-      setAuthToken(session.token);
-      setRole(session.role);
-      navigate("/dashboard");
     });
     return () => { active = false; };
   }, []);
 
-  function logout() {
-    api.post("/auth/logout").catch(() => {});
-    // 메모리에만 둔 세션 토큰과 역할을 지우고 로그인 화면으로 돌아갑니다.
-    setAuthToken(null);
-    setRole(null);
-    navigate("/");
+  useEffect(() => {
+    if (role || checking) return;
+    let active = true;
+    async function resume() {
+      if (document.hidden) return;
+      try {
+        const session = await restore();
+        if (!active || !session?.token) return;
+        setAuthError(false);
+        setAuthToken(session.token);
+        setRole(session.role);
+        navigate("/dashboard");
+      } catch { /* Keep sign-in available when returning from an offline device. */ }
+    }
+    const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("marchitect-signin") : null;
+    if (channel) channel.onmessage = resume;
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("pageshow", resume);
+    return () => {
+      active = false;
+      channel?.close();
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("pageshow", resume);
+    };
+  }, [role, checking]);
+
+  async function logout() {
+    try {
+      await api.post("/auth/logout", null, { timeout: 12000 });
+      window.location.replace("/");
+    } catch {
+      notify(language === "en" ? "Logout failed. Check your connection and retry." : "로그아웃에 실패했습니다. 연결을 확인하고 다시 시도하세요.", "error");
+    }
   }
 
   useEffect(() => {
-    const expired = () => { window.location.replace("/"); };
+    const expired = () => { window.location.reload(); };
     window.addEventListener("marchitect-session-expired", expired);
     return () => window.removeEventListener("marchitect-session-expired", expired);
   }, []);

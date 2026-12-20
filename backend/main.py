@@ -9,7 +9,6 @@ from modules.automation import manager
 from modules.time_settings import router as time_router, sync_time_settings
 from modules.task_store import restore_tasks, shutdown_tasks
 from fastapi.responses import JSONResponse
-from starlette.middleware.cors import CORSMiddleware
 
 from modules.instances import router as instances_router
 from modules.java_runtimes import router as java_runtimes_router
@@ -22,19 +21,10 @@ from modules.domain_settings import router as domain_settings_router, sync_domai
 
 app = FastAPI()
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-
 @app.middleware("http")
 async def require_api_session(request: Request, call_next):
     """Require a valid session for every API route except login and health checks."""
-    if request.method == "OPTIONS" or request.url.path in {"/", "/auth/discord/start", "/auth/discord/finish", "/docs", "/openapi.json"}:
+    if request.method == "OPTIONS" or request.url.path in {"/", "/auth/session", "/auth/logout", "/auth/discord/start", "/auth/discord/finish", "/docs", "/openapi.json"}:
         return await call_next(request)
     # 이미지와 파일 다운로드는 브라우저가 사용자 정의 헤더를 붙일 수 없으므로,
     # 읽기 전용 GET 요청에 한해 URL 토큰도 허용합니다.

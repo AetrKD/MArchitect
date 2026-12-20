@@ -1,13 +1,15 @@
 """Discord configuration, session checks and role-based access."""
 import asyncio
+import hashlib
 import json
+import secrets
 import os
 import time
 from functools import wraps
 from pathlib import Path
 
 import aiosqlite
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 
 from modules.discord_config import discord_settings
 
@@ -16,6 +18,8 @@ AUTH_DATABASE = Path(os.getenv("MARCHITECT_AUTH_DB", "/data/marchitect.sqlite3")
 DISCORD = None
 SESSIONS: dict[str, dict] = {}
 SESSION_SECONDS = 12 * 60 * 60
+REMEMBER_SECONDS = 30 * 24 * 60 * 60
+COOKIE_PATH = "/api/auth/"
 AUTH_LOCK = asyncio.Lock()
 
 
@@ -40,6 +44,10 @@ async def initialize_auth_database() -> None:
         await db.execute("BEGIN IMMEDIATE")
         await db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         await db.execute("CREATE TABLE IF NOT EXISTS discord_users (id TEXT PRIMARY KEY)")
+        await db.execute("""CREATE TABLE IF NOT EXISTS browser_sessions (
+            digest TEXT PRIMARY KEY, discord_id TEXT NOT NULL, expires INTEGER NOT NULL
+        )""")
+        await db.execute("DELETE FROM browser_sessions WHERE expires <= ?", (int(time.time()),))
         row = await fetch_one(db, "SELECT value FROM settings WHERE key='discord_auth'")
         settings = discord_settings(row[0] if row else None)
         if not row:
@@ -77,9 +85,103 @@ async def require_admin(role: str = Depends(require_authenticated)) -> str:
     return role
 
 
+def check_origin(request):
+    origin = request.headers.get("origin", "")
+    if not DISCORD or DISCORD["redirect_uri"] != origin + "/discord/callback":
+        raise HTTPException(403, "Discord에 등록한 주소에서 로그인하세요.")
+
+
+def cookie_name(name):
+    return ("__Secure-" if DISCORD["redirect_uri"].startswith("https://") else "") + "marchitect-" + name
+
+
+def cookie(response, name, value, seconds):
+    response.set_cookie(cookie_name(name), value, max_age=seconds, path=COOKIE_PATH,
+                        secure=DISCORD["redirect_uri"].startswith("https://"),
+                        httponly=True, samesite="lax")
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def browser_key(request):
+    return digest(request.cookies.get(cookie_name("browser"), ""))
+
+
+def revoke_browser(key):
+    for token, session in list(SESSIONS.items()):
+        if session.get("browser") == key or session["expires"] <= time.monotonic():
+            SESSIONS.pop(token, None)
+
+
+def access(key, user_id, expires):
+    # Only short-lived API tokens reach JavaScript. Reuse one across tabs.
+    role = "admin" if user_id == DISCORD["admin_id"] else "user"
+    now = time.monotonic()
+    for token, session in list(SESSIONS.items()):
+        if session["expires"] <= now:
+            SESSIONS.pop(token, None)
+        elif session.get("browser") == key and session["discord_id"] == user_id:
+            return {"role": role, "token": token}
+    token = secrets.token_urlsafe(32)
+    SESSIONS[token] = {"browser": key, "role": role, "discord_id": user_id,
+                       "expires": now + min(SESSION_SECONDS, expires - time.time())}
+    return {"role": role, "token": token}
+
+
+async def allowed(db, user_id):
+    return user_id == DISCORD["admin_id"] or await fetch_one(
+        db, "SELECT 1 FROM discord_users WHERE id=?", (user_id,))
+
+
+@serialized_auth
+async def sign_in(request, response, user_id, remember):
+    previous = browser_key(request)
+    secret = secrets.token_urlsafe(32)
+    lifetime = REMEMBER_SECONDS if remember else SESSION_SECONDS
+    now = int(time.time())
+    async with aiosqlite.connect(AUTH_DATABASE) as db:
+        if not await allowed(db, user_id):
+            raise HTTPException(403, "등록되지 않은 Discord 계정입니다.")
+        await db.execute("DELETE FROM browser_sessions WHERE digest=? OR expires<=?", (previous, now))
+        await db.execute("INSERT INTO browser_sessions VALUES (?,?,?)", (digest(secret), user_id, now + lifetime))
+        await db.commit()
+    revoke_browser(previous)
+    cookie(response, "browser", secret, lifetime if remember else None)
+    return access(digest(secret), user_id, now + lifetime)
+
+
+@router.post("/session")
+@serialized_auth
+async def restore(request: Request, response: Response):
+    check_origin(request)
+    response.headers["Cache-Control"] = "no-store"
+    if not request.cookies.get(cookie_name("browser")):
+        return None
+    key = browser_key(request)
+    async with aiosqlite.connect(AUTH_DATABASE) as db:
+        row = await fetch_one(db, "SELECT discord_id, expires FROM browser_sessions WHERE digest=?", (key,))
+        if row and row[1] > time.time() and await allowed(db, row[0]):
+            return access(key, *row)
+        if row:
+            await db.execute("DELETE FROM browser_sessions WHERE digest=?", (key,))
+            await db.commit()
+    revoke_browser(key)
+    return None
+
+
 @router.post("/logout")
-async def logout(x_marchitect_token: str | None = Header(default=None)):
+@serialized_auth
+async def logout(request: Request, response: Response, x_marchitect_token: str | None = Header(default=None)):
+    check_origin(request)
+    key = browser_key(request)
+    async with aiosqlite.connect(AUTH_DATABASE) as db:
+        await db.execute("DELETE FROM browser_sessions WHERE digest=?", (key,))
+        await db.commit()
+    revoke_browser(key)
     SESSIONS.pop(x_marchitect_token, None)
+    cookie(response, "browser", "", 0)
     return {"message": "로그아웃했습니다."}
 
 
