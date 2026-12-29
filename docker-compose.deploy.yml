@@ -1,7 +1,7 @@
 # Standalone deployment configuration; local production builds remain unchanged.
 services:
   backend:
-    stop_grace_period: 120s
+    stop_grace_period: 300s
     image: marchitect-backend:${MARCHITECT_RELEASE:?A release commit is required}
     build:
       context: ./backend

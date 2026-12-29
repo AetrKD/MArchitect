@@ -70,7 +70,7 @@ class InstanceSnapshot(dict):
         self.original = deepcopy(values)
 
 
-def atomic_json(path: Path, values: dict) -> None:
+def atomic_json(path: Path, values: dict | str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(prefix=".marchitect-", dir=path.parent)
     try:

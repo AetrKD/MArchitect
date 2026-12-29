@@ -150,7 +150,7 @@ class Automation:
                 self.idle.pop(path, None)
                 return
             current = process.synchronize_status(path)
-            if current["status"] != "running" or current.get("supervisor_pid") != pid:
+            if current.get("shutdown_error") or current["status"] != "running" or current.get("supervisor_pid") != pid:
                 self.idle.pop(path, None)
                 return
             now = time.monotonic()
@@ -164,7 +164,7 @@ class Automation:
             log.debug("Cannot verify player count for %s", path.name, exc_info=True)
 
     def apply(self, path, status, config, now):
-        if status["status"] not in ("running", "starting"):
+        if status.get("shutdown_error") or status["status"] not in ("running", "starting"):
             self.reset_idle(path)
             return
         if rules.restricted(config, now):
@@ -198,7 +198,9 @@ class Automation:
                     status = process.synchronize_status(path)
                     self.apply(path, status, config, now)
                     if path.name == target:
-                        if status["status"] == "stopped":
+                        if status.get("shutdown_error"):
+                            state = "unavailable"
+                        elif status["status"] == "stopped":
                             candidate = (path, self.check_port(path))
                         else:
                             state = "active"

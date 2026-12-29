@@ -118,3 +118,6 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .service-clock time { font-variant-numeric: tabular-nums; }
 .service-clock small { opacity: .7; }
 @media (max-width: 600px) { .service-clock { justify-content: center; padding: 12px 12px 0; gap: 4px 8px; font-size: .75rem; } }
+
+.shutdown-note { padding: .75rem 1rem; border-radius: .75rem; color: #d9d4ff; background: #282641; }
+.shutdown-note[role="alert"] { color: #ffda9b; background: #47351e; }

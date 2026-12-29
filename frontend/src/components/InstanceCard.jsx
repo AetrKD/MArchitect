@@ -20,7 +20,7 @@ export default function InstanceCard({ instance, language, onSelect, onToggleSer
   const running = instance.status === "running";
   const busy = pending || ["starting", "stopping"].includes(instance.status);
   const restricted = instance.start_restricted && !running;
-  const label = status[instance.status] ?? status.stopped;
+  const label = instance.shutdown_error ? (language === "en" ? "Check save" : "저장 확인 필요") : status[instance.status] ?? status.stopped;
   const action = restricted ? (language === "en" ? "Restricted" : "이용 제한") : running ? common.stop : common.start;
   const usage = instance.resource_metrics;
   async function toggle() {
@@ -32,7 +32,7 @@ export default function InstanceCard({ instance, language, onSelect, onToggleSer
     <button className="server-link" onClick={() => onSelect(instance.id)}>
       <span className="server-icon">{instance.server_icon_updated_at ? <img src={apiFileUrl("/instances/" + instance.id + "/server-icon") + "&v=" + encodeURIComponent(instance.server_icon_updated_at)} alt=""/> : <Block id={instance.id}/>}</span>
       <span className="server-name"><strong>{instance.name}</strong><small>{instance.jar_filename ?? instances.noJar}</small></span>
-      <span className={"status " + instance.status}>{label}</span>
+      <span className={"status " + (instance.shutdown_error ? "stopping" : instance.status)}>{label}</span>
       <span className="usage-pair">
         <span className="usage"><small>CPU</small>{usage ? usage.cpu_percent + "%" : "—"}</span>
         <span className="usage"><small>{language === "en" ? "Memory" : "메모리"}</small>{formatBytes(usage?.memory_used)}</span>

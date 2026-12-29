@@ -177,7 +177,20 @@ class LinuxProcessTests(unittest.TestCase):
             root = Path(temporary); path = root / "server"; path.mkdir()
             java = root / "java"; java.symlink_to(sys.executable)
             script = path / "fake_server.py"
-            script.write_text('import sys\nprint("Done (0.1s)!", flush=True)\nfor line in sys.stdin:\n print("received:" + line.strip(), flush=True)\n if line.strip() == "stop": break\n', encoding="utf-8")
+            script.write_text("""import sys
+print("Done (0.1s)!", flush=True)
+for line in sys.stdin:
+    command = line.strip()
+    print("received:" + command, flush=True)
+    if command == "list":
+        print("[00:00:00] [Server thread/INFO]: There are 0 of a max of 20 players online:", flush=True)
+    if command.endswith("run save-all flush"):
+        print("[00:00:01] [Server thread/INFO]: Saving the game (this may take a moment!)", flush=True)
+        print("[00:00:02] [Server thread/INFO]: Saved the game", flush=True)
+    if command.endswith("run stop"):
+        print("[00:00:03] [Server thread/INFO]: All dimensions are saved", flush=True)
+        break
+""", encoding="utf-8")
             store.write_instance(path, {"id": "server", "status": "stopped", "launch_mode": "custom", "custom_command": shlex.join([str(java), "-u", str(script)])})
             with patch.object(store, "INSTANCE_DIR", root):
                 handle = None
@@ -197,8 +210,9 @@ class LinuxProcessTests(unittest.TestCase):
                     process.stop(path)
                     handle.wait(timeout=10)
                     self.assertEqual(process.synchronize_status(path)["status"], "stopped")
+                    self.assertNotIn("shutdown_error", store.read_instance(path))
                     self.assertIn("received:say recovered", process.console_snapshot("server")[1])
-                    self.assertIn("received:stop", process.console_snapshot("server")[1])
+                    self.assertIn("received:execute unless entity @a run stop", process.console_snapshot("server")[1])
                 finally:
                     if handle and handle.poll() is None:
                         process.force_stop(path)
