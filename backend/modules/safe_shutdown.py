@@ -4,9 +4,10 @@ import time
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 INFO = re.compile(
-    r"^\[[^\]]+\] \[Server thread/INFO\](?: \[(?:minecraft/)?(?:MinecraftServer|DedicatedServer|Console)/?\])?: "
+    r"^\[[^\]]+\] \[Server thread/INFO\](?: \[(?:minecraft/|net\.minecraft\.server\.(?:players\.|dedicated\.)?)?(?:MinecraftServer|DedicatedServer|Console|PlayerList)/?\])?: "
     r"|^\[\d\d:\d\d:\d\d INFO\]: "
 )
+KICK = "kick @a 서버 저장 후 종료합니다. 잠시 후 다시 접속해 주세요."
 PLAYERS = re.compile(r"There are (\d+) of a max of \d+ players online:.*")
 FAILURE = re.compile(
     r"(?:failed|unable|couldn't|could not|error|exception) (?:to |while )?(?:sav|writ|flush|serializ)"
@@ -22,6 +23,8 @@ class Shutdown:
         self.phase = None
         self.deadline = 0
         self.probe_at = 0
+        self.rechecks = 0
+        self.dirty = False
 
     def change(self, phase, timeout=0):
         self.phase = phase
@@ -35,11 +38,24 @@ class Shutdown:
         return True
 
     def begin(self):
+        self.rechecks = 0
+        self.dirty = False
         self.change("disconnecting", 20)
         if self.command("say [MArchitect] 서버 종료를 위해 접속을 종료하고 월드를 저장합니다."):
-            if self.command("kick @a 서버 저장 후 종료합니다. 잠시 후 다시 접속해 주세요."):
+            if self.command(KICK):
                 # Disconnect callbacks can run on a later tick.
                 self.probe_at = time.monotonic() + 1
+
+    def disconnect_again(self):
+        # Never reuse a flush if a player could have interacted with the world.
+        self.rechecks += 1
+        if self.rechecks > 2:
+            self.change("rejoined")
+            return
+        self.dirty = False
+        self.change("disconnecting", 20)
+        if self.command(KICK):
+            self.probe_at = time.monotonic() + 1
 
     def poll(self):
         if self.deadline and time.monotonic() >= self.deadline:
@@ -59,23 +75,28 @@ class Shutdown:
         if FAILURE.search(line):
             self.change("save_error")
             return
-        if self.phase in ("exiting", "exit_pending") and " joined the game" in message:
-            self.change("rejoined")
+        if message.endswith(" joined the game"):
+            if self.phase in ("flushing", "saving"):
+                # Consume the outstanding response before requesting a new flush.
+                self.dirty = True
+                self.command(KICK)
+            elif self.phase in ("checking", "disconnecting"):
+                self.disconnect_again()
+            else:
+                if self.command(KICK):
+                    self.change("rejoined")
             return
         if self.phase in ("exiting", "exit_pending"):
             if message.endswith("All dimensions are saved") or (
                     "Server thread/INFO]" in line and line.endswith("All dimensions are saved")):
                 self.change("saved")
             return
-        if " joined the game" in message:
-            self.change("rejoined")
-            return
         count = PLAYERS.fullmatch(message)
         if count and not self.probe_at and self.phase in ("disconnecting", "checking"):
             if int(count[1]) and self.phase == "disconnecting":
                 self.probe_at = time.monotonic() + 1
             elif int(count[1]):
-                self.change("rejoined")
+                self.disconnect_again()
             elif self.phase == "disconnecting":
                 self.change("saving", 120)
                 self.command("execute unless entity @a run save-all flush")
@@ -86,5 +107,8 @@ class Shutdown:
         elif self.phase == "saving" and message.startswith("Saving the game"):
             self.change("flushing", 120)
         elif self.phase == "flushing" and message == "Saved the game":
-            self.change("checking", 15)
-            self.command("list")
+            if self.dirty:
+                self.disconnect_again()
+            else:
+                self.change("checking", 15)
+                self.command("list")

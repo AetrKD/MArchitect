@@ -36,8 +36,22 @@ class ShutdownTests(unittest.TestCase):
 
     def test_player_returns_before_stop(self):
         self.feed(EMPTY, START, DONE, "There are 1 of a max of 20 players online: test")
+        self.assertEqual(self.flow.phase, "disconnecting")
+        self.assertTrue(self.commands[-1].startswith("kick @a"))
+        self.feed("test joined the game", "test joined the game")
         self.assertEqual(self.flow.phase, "rejoined")
-        self.assertEqual(self.commands[-1], "list")
+
+    def test_join_invalidates_pending_flush(self):
+        self.feed(EMPTY, START)
+        self.flow.feed("[02:00:00] [Server thread/INFO] [net.minecraft.server.players.PlayerList/]: test joined the game")
+        self.assertTrue(self.commands[-1].startswith("kick @a"))
+        self.feed(DONE, EMPTY)
+        self.assertEqual(self.flow.phase, "disconnecting")
+        self.flow.probe_at = 1
+        self.flow.poll()
+        self.feed(EMPTY, START, DONE, EMPTY)
+        self.assertEqual(self.commands.count("execute unless entity @a run save-all flush"), 2)
+        self.assertTrue(self.commands[-1].endswith("run stop"))
 
     def test_save_error_even_if_success_follows(self):
         self.feed(EMPTY, START)
