@@ -1,6 +1,6 @@
 services:
   backend:
-    stop_grace_period: 120s
+    stop_grace_period: 300s
     build:
       context: ./backend
       dockerfile: Dockerfile.production

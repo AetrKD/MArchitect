@@ -206,6 +206,21 @@ function InstanceDetail({ instance, isAdmin, language, onBack, onToggleServer, o
     ...(extensions.plugins.exists ? [["plugins", "플러그인"]] : []),
     ...(extensions.config.exists ? [["config", "설정 파일"]] : []),
   ];
+  const shutdownNote = {
+    requested: ["서버 준비 대기 중", "Waiting for server readiness"],
+    disconnecting: ["접속 종료 확인 중", "Checking for players"],
+    saving: ["월드 저장 요청 중", "Requesting world save"],
+    flushing: ["월드 저장 중", "Saving world"],
+    checking: ["재접속 확인 중", "Checking for new players"],
+    exiting: ["최종 저장 확인 중", "Checking final save"],
+    saved: ["저장 완료 · Java 종료 대기 중", "Saved · Waiting for Java to exit"],
+    exit_pending: ["종료가 지연되고 있습니다. 콘솔을 확인하세요.", "Shutdown delayed. Check the console."],
+    save_error: ["저장 오류가 감지됐습니다.", "Save error detected."],
+    console_error: ["콘솔에 명령을 전달하지 못했습니다.", "Console command failed."],
+    timeout: ["제한 시간 안에 서버 응답을 확인하지 못했습니다.", "Server response timed out."],
+    rejoined: ["재접속이 감지돼 종료를 중단했습니다.", "A player joined during shutdown."],
+    unverified: ["이전 종료 시 저장 완료를 확인하지 못했습니다.", "Last save could not be verified."],
+  }[instance.shutdown_error || instance.shutdown_phase]?.[isEnglish ? 1 : 0];
   const navLabel = isEnglish ? "Server sections" : "게임 서버 상세 메뉴";
 
   return (
@@ -218,6 +233,11 @@ function InstanceDetail({ instance, isAdmin, language, onBack, onToggleServer, o
           </div>
           <div className="header-actions"><button className={isRunning ? "stop-button" : "start-button"} type="button" title={instance.start_restricted && !isRunning ? (isEnglish ? "Starts are restricted at this time" : "현재는 서버 시작 제한 시간입니다") : undefined} disabled={instance.status === "starting" || instance.status === "stopping" || (instance.start_restricted && !isRunning)} onClick={changeServerState}>{instance.status === "starting" ? "서버 시작 중..." : instance.status === "stopping" ? "서버 종료 중..." : isRunning ? "서버 정지" : "서버 시작"}</button>{isAdmin && (isRunning || instance.status === "starting" || instance.status === "stopping") && <button className="delete-button force-stop-button" type="button" onClick={forceStopServer}>강제 종료</button>}</div>
       </header>
+      {shutdownNote && <div className="shutdown-note" role={instance.shutdown_error ? "alert" : "status"}>
+        {shutdownNote} {instance.shutdown_error && (isEnglish
+          ? "Automation paused. Check the console and backups before retrying manually."
+          : "자동 시작과 종료를 보류했습니다. 콘솔과 백업을 확인한 뒤 수동으로 다시 시도하세요.")}
+      </div>}
       {isAdmin && <nav className="detail-nav" aria-label={navLabel}>
         {tabs.map(([id, label]) => <button className={activeTab === id ? "active" : ""}
           aria-current={activeTab === id ? "page" : undefined}

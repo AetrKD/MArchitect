@@ -1,4 +1,5 @@
 """Managed Minecraft processes with persistent logs and live console buffers."""
+import json
 import logging
 import threading
 import subprocess
@@ -10,7 +11,7 @@ from fastapi import HTTPException
 from pathlib import Path
 from functools import wraps
 
-from modules.instance_store import INSTANCE_DIR, get_instance_path, read_instance, write_instance, write_run_script, instance_lock, MAINTENANCE
+from modules.instance_store import atomic_json, INSTANCE_DIR, get_instance_path, read_instance, write_instance, write_run_script, instance_lock, MAINTENANCE
 
 SHUTTING_DOWN = threading.Event()
 PROCESSES: dict[str, subprocess.Popen] = {}
@@ -68,11 +69,29 @@ def synchronize_status(instance_path: Path) -> dict:
     """Synchronize saved state with the actual Java server process."""
     instance = read_instance(instance_path)
     process_id = find_process_id(instance["id"])
+    if instance.get("status") == "stopping" and (instance_path / ".shutdown").is_file():
+        try:
+            with (instance_path / ".shutdown").open("rb") as state:
+                phase = json.loads(state.read(64))
+            if not isinstance(phase, str):
+                phase = "console_error"
+        except (ValueError, OSError):
+            phase = "console_error"
+        if phase in ("console_error", "timeout", "save_error", "rejoined"):
+            instance.update(status="running", shutdown_error=phase)
+            instance.pop("shutdown_phase", None)
+            write_instance(instance_path, instance)
+        elif phase != instance.get("shutdown_phase"):
+            instance["shutdown_phase"] = phase
+            write_instance(instance_path, instance)
     if process_id is None:
         supervisor = instance.get("supervisor_pid")
         if supervisor and _is_supervisor(supervisor, instance_path):
             return instance
         if instance.get("status") != "stopped" or "process_pid" in instance:
+            phase = instance.pop("shutdown_phase", None)
+            if instance.get("status") in ("running", "stopping") and phase != "saved":
+                instance.setdefault("shutdown_error", "unverified")
             instance["status"] = "stopped"
             instance.pop("process_pid", None)
             write_instance(instance_path, instance)
@@ -113,6 +132,9 @@ def start(instance_path: Path) -> dict:
         for old in sorted(logs.glob("server-*.log"), reverse=True)[20:]:
             old.unlink()
         (instance_path / ".server-ready").unlink(missing_ok=True)
+        (instance_path / ".shutdown").unlink(missing_ok=True)
+        instance.pop("shutdown_phase", None)
+        instance.pop("shutdown_error", None)
         fifo = instance_path / ".console-input"
         fifo.unlink(missing_ok=True)
         os.mkfifo(fifo, 0o600)
@@ -183,6 +205,11 @@ def send_command(instance_id: str, command: str) -> bool:
     if not command.strip() or "\n" in command or "\r" in command or len(command.encode()) > 4000:
         return False
     path = get_instance_path(instance_id)
+    if read_instance(path).get("status") == "stopping":
+        return False
+    if command.strip().lower().lstrip("/") in ("stop", "minecraft:stop"):
+        stop(path)
+        return True
     if find_process_id(instance_id) is None:
         return False
     try:
@@ -199,11 +226,14 @@ def send_command(instance_id: str, command: str) -> bool:
 def stop(instance_path: Path) -> dict:
     with instance_lock(instance_path):
         instance = synchronize_status(instance_path)
-        if instance["status"] == "stopped":
+        if instance["status"] in ("stopped", "stopping"):
             return instance
-        if not send_command(instance["id"], "stop"):
-            raise HTTPException(409, "정상 종료 명령을 전달하지 못했습니다. 기존 방식으로 시작한 서버는 강제 종료 후 다시 시작하세요.")
-        instance["status"] = "stopping"
+        supervisor = instance.get("supervisor_pid")
+        if not supervisor or not _is_supervisor(supervisor, instance_path):
+            raise HTTPException(409, "종료를 관리하는 프로세스를 확인할 수 없습니다. 콘솔을 확인하세요.")
+        atomic_json(instance_path / ".shutdown", "requested")
+        instance.pop("shutdown_error", None)
+        instance.update(status="stopping", shutdown_phase="requested")
         write_instance(instance_path, instance)
         return instance
 
@@ -222,14 +252,15 @@ def force_stop(instance_path: Path) -> dict:
                 process.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 raise HTTPException(409, "프로세스 종료를 기다리고 있습니다.")
-        instance.update(status="stopped")
+        instance.update(status="stopped", shutdown_error="unverified")
+        instance.pop("shutdown_phase", None)
         instance.pop("process_pid", None)
         instance.pop("supervisor_pid", None)
         write_instance(instance_path, instance)
         return instance
 
 
-def drain_servers(timeout=90):
+def drain_servers(timeout=270):
     """Request graceful shutdown concurrently, then wait for Java and launchers."""
     SHUTTING_DOWN.set()
     logger = logging.getLogger(__name__)

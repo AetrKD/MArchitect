@@ -732,6 +732,8 @@ async def start_instance(instance_id: str, role: str = Depends(require_authentic
     async with manager.lock:
         if is_start_restricted(path):
             raise HTTPException(403, "현재는 접속 가능 시간이 아닙니다.")
+        if synchronize_status(path).get("shutdown_error") and role != "admin":
+            raise HTTPException(409, "이전 종료의 저장 결과를 관리자가 확인해야 합니다.")
         manager.before_start(path)
         return start_process(path)
 
